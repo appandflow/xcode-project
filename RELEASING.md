@@ -11,7 +11,11 @@ npm trusted publishing cannot create a package. npm staged that first publish:
 the registry lists a stub version `0.0.0-stage` next to 0.0.0, and both stay
 listed in the package's versions. The placeholder holds no library code.
 
-The first real release is 0.1.0, published through a tag (see below).
+0.1.0 was the first real release. It was published by the release workflow from
+the `v0.1.0` tag (run 48368242947), through trusted publishing with provenance:
+`npm view xcode-project@0.1.0 dist.attestations` lists a SLSA provenance
+attestation. npm took a few minutes to list the version after the publish step
+succeeded.
 
 To publish by hand again, from the CI artifact of the commit being released:
 
