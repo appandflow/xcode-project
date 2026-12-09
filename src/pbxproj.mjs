@@ -121,7 +121,18 @@ class Reader {
 
 /** @param {string} source */
 export function parsePbxSyntax(source) {
-  return new Reader(source).parseDocument();
+  try {
+    return new Reader(source).parseDocument();
+  } catch (cause) {
+    if (cause instanceof RangeError)
+      throw new XcodeProjectError(
+        "invalid-project",
+        "Cannot parse project.pbxproj: nesting is too deep.",
+        REPAIR_PROJECT,
+        { cause },
+      );
+    throw cause;
+  }
 }
 
 /**
@@ -146,9 +157,25 @@ export function parsePbxproj(source, bundle) {
       else collect(record);
     }
   };
-  collect(project?.objects);
-  const root = objects.get(pbxString(project?.rootObject) ?? "");
-  if (!root || root.isa !== "PBXProject")
+  try {
+    collect(project?.objects);
+  } catch (cause) {
+    if (cause instanceof RangeError)
+      throw new XcodeProjectError(
+        "invalid-project",
+        `Cannot parse ${bundle ?? "project.pbxproj"}: nesting is too deep.`,
+        REPAIR_PROJECT,
+        { cause },
+      );
+    throw cause;
+  }
+  const rootId = pbxString(project?.rootObject);
+  const root =
+    rootId === null
+      ? undefined
+      : (objects.get(rootId) ??
+        [...objects].find(([key]) => pbxString(key) === rootId)?.[1]);
+  if (!root || pbxString(root.isa) !== "PBXProject")
     throw new XcodeProjectError(
       "invalid-project",
       `No Xcode project object in ${bundle ?? "project.pbxproj"}.`,

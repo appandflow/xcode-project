@@ -83,10 +83,19 @@ export function readProject(path) {
     };
   } catch (cause) {
     if (cause instanceof XcodeProjectError) throw cause;
+    const missing =
+      typeof cause === "object" &&
+      cause !== null &&
+      "code" in cause &&
+      cause.code === "ENOENT";
     throw new XcodeProjectError(
-      "unreadable",
-      `Could not read native Xcode project: ${cause instanceof Error ? cause.message : String(cause)}`,
-      REPAIR_PROJECT,
+      missing ? "not-found" : "unreadable",
+      missing
+        ? `No Xcode project found at ${path}.`
+        : `Could not read native Xcode project: ${cause instanceof Error ? cause.message : String(cause)}`,
+      missing
+        ? "Pass an Xcode project bundle or project file."
+        : REPAIR_PROJECT,
       {
         cause,
       },

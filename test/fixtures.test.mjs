@@ -162,7 +162,42 @@ for (const [fixture, name, productTypes] of [
       assert.equal(workspace.packages, false);
       results.push(info);
     }
-    assert.deepEqual(results[0], results[1]);
+    if (fixture === "packages") {
+      // packages/xcproj omits the package identity on LocalPackage, so packageId stays null.
+      assert.deepEqual(
+        results.map(({ products }) => products),
+        [
+          [
+            {
+              productName: "ArgumentParser",
+              package: "https://github.com/apple/swift-argument-parser",
+            },
+            {
+              productName: "ArgumentParser",
+              package: "https://github.com/apple/swift-argument-parser",
+            },
+            { productName: "LocalPackage", package: "LocalPackage" },
+          ],
+          [
+            {
+              productName: "ArgumentParser",
+              package: "https://github.com/apple/swift-argument-parser",
+            },
+            {
+              productName: "ArgumentParser",
+              package: "https://github.com/apple/swift-argument-parser",
+            },
+            { productName: "LocalPackage", package: null },
+          ],
+        ],
+      );
+      assert.deepEqual(
+        { ...results[0], products: [] },
+        { ...results[1], products: [] },
+      );
+    } else {
+      assert.deepEqual(results[0], results[1]);
+    }
 
     const [info] = results;
     for (const { name, buildable } of info.schemes) {

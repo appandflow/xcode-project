@@ -114,6 +114,7 @@ function filePath(value) {
 /** @type {Record<string, string>} */
 const REFERENCE_KINDS = {
   "file-reference": "PBXFileReference",
+  "reference-proxy": "PBXReferenceProxy",
   group: "PBXGroup",
   folder: "PBXFileSystemSynchronizedRootGroup",
   "variant-group": "PBXVariantGroup",
@@ -156,7 +157,7 @@ function requirement(value) {
 function packageName(value) {
   return (
     value
-      .split("/")
+      .split(/[/:]/)
       .filter(Boolean)
       .at(-1)
       ?.replace(/\.git$/i, "")
@@ -283,12 +284,60 @@ export function parseXcproj(source, bundleName) {
     });
     return id;
   };
+  /** @param {Record<string, unknown>} node */
+  const importedProduct = (node) => {
+    const nested = Array.isArray(node.products)
+      ? node.products
+      : Array.isArray(node.children)
+        ? node.children
+        : null;
+    if (nested) {
+      for (const child of nested) importedProduct(object(child) ?? {});
+      return;
+    }
+    const rawPath = text(node.path);
+    const productPath = rawPath ?? text(node.product);
+    const location =
+      productPath !== null
+        ? rawPath !== null || productPath.startsWith("<")
+          ? filePath(productPath)
+          : { sourceTree: "BUILT_PRODUCTS_DIR", path: productPath }
+        : null;
+    const name = text(node.name);
+    const type = text(node.type) ?? text(node["file-type"]);
+    /** @type {PbxObject} */
+    const entry = {
+      isa: "PBXReferenceProxy",
+      sourceTree: raw(location ? location.sourceTree : "BUILT_PRODUCTS_DIR"),
+      ...(location?.path ? { path: raw(location.path) } : {}),
+      ...(name === null ? {} : { name: raw(name) }),
+      ...(type ? { fileType: raw(type) } : {}),
+    };
+    const id = add(entry, node.id);
+    const originalId = text(node.id);
+    if (originalId && !fileIds.has(originalId)) fileIds.set(originalId, id);
+  };
   /** @type {PbxObject} */
   const mainGroup = { isa: "PBXGroup", sourceTree: "<group>" };
   const mainGroupId = add(mainGroup, document["root-group-debug-id"]);
-  const topLevel = list(document.files).map((node) =>
-    reference(object(node) ?? {}, mainGroupId),
-  );
+  /** @type {string[]} */
+  let topLevel;
+  try {
+    topLevel = list(document.files).map((node) =>
+      reference(object(node) ?? {}, mainGroupId),
+    );
+    for (const node of list(document["imported-products"]))
+      importedProduct(object(node) ?? {});
+  } catch (cause) {
+    if (cause instanceof RangeError)
+      throw new XcodeProjectError(
+        "invalid-project",
+        `Cannot parse ${bundleName}/project.xcproj: nesting is too deep.`,
+        RESAVE,
+        { cause },
+      );
+    throw cause;
+  }
   mainGroup.children = topLevel;
   tree.set(mainGroupId, { name: "", children: topLevel, parent: null });
 
@@ -325,13 +374,16 @@ export function parseXcproj(source, bundleName) {
     if (!anchored || !("anchor" in anchored))
       return namePath(value) ?? unresolved;
     const anchor = namePath(anchored.anchor);
+    const folder = anchor === null ? undefined : objects.get(anchor);
+    if (!folder) return unresolved;
     const relative = anchored["relative-path"];
+    if (relative === undefined || relative === null || relative === "")
+      return anchor;
     const path = (
       typeof relative === "string" ? relative.split("/") : list(relative)
     ).map((component) => text(component) ?? text(object(component)?.name));
-    const folder = anchor === null ? undefined : objects.get(anchor);
-    if (!folder || path.some((component) => component === null))
-      return unresolved;
+    if (path.length === 0) return anchor;
+    if (path.some((component) => component === null)) return unresolved;
     const id = add({
       isa: "PBXFileReference",
       sourceTree: "<group>",
@@ -409,8 +461,6 @@ export function parseXcproj(source, bundleName) {
 
   /** @type {Map<string, string | null>} */
   const packagesByName = new Map();
-  /** @type {Map<string, string | null>} */
-  const localPackagesByName = new Map();
   const packageReferences = list(document.packages).map((value) => {
     const entry = object(value) ?? {};
     const local = entry.kind === "local";
@@ -428,10 +478,26 @@ export function parseXcproj(source, bundleName) {
     );
     const name = packageName(location);
     packagesByName.set(name, packagesByName.has(name) ? null : id);
-    if (local)
-      localPackagesByName.set(name, localPackagesByName.has(name) ? null : id);
     return id;
   });
+
+  /** @param {Record<string, unknown>} record */
+  const addPackageProduct = (record) => {
+    const product = object(record.product) ?? record;
+    const productName = text(product["product-name"]) ?? text(record.product);
+    const packageIdentity = text(product.package);
+    const packageId = packageIdentity
+      ? packagesByName.get(packageIdentity.toLowerCase())
+      : null;
+    return add(
+      {
+        isa: "XCSwiftPackageProductDependency",
+        ...(productName === null ? {} : { productName: raw(productName) }),
+        ...(packageId ? { package: packageId } : {}),
+      },
+      record.id ?? product.id,
+    );
+  };
 
   const targets = targetNodes.map((target) => {
     const kind = text(target.kind) ?? "native";
@@ -443,24 +509,17 @@ export function parseXcproj(source, bundleName) {
       configurationEntries(target["specialized-configurations"]),
     );
     const product = namePath(target.product);
-    const packageProducts = list(target["package-product-members"]).map(
-      (value) => {
-        const member = object(value) ?? {};
-        const productName = text(member["product-name"]);
-        const packageIdentity = text(member.package);
-        const packageId = packageIdentity
-          ? packagesByName.get(packageIdentity.toLowerCase())
-          : productName && localPackagesByName.get(productName.toLowerCase());
-        return add(
-          {
-            isa: "XCSwiftPackageProductDependency",
-            ...(productName === null ? {} : { productName: raw(productName) }),
-            ...(packageId ? { package: packageId } : {}),
-          },
-          member.id,
-        );
-      },
-    );
+    const packageProducts = [
+      ...list(target["package-product-members"]).map((value) =>
+        addPackageProduct(object(value) ?? {}),
+      ),
+      ...list(target.dependencies).flatMap((value) => {
+        const dependency = object(value);
+        return dependency?.kind === "package"
+          ? [addPackageProduct(dependency)]
+          : [];
+      }),
+    ];
     return add(
       {
         isa: Object.hasOwn(TARGET_KINDS, kind) ? TARGET_KINDS[kind] : kind,

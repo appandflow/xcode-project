@@ -4,12 +4,14 @@ CI packs the package with `npm pack` and uploads the tarball as the
 `npm-package` artifact of every run. The release workflow publishes that
 tarball.
 
-## First publish
+## First publish (done)
 
-npm trusted publishing cannot create a package, so the first version of
-`xcode-project` has to be published by hand. That was a placeholder, 0.0.0,
-published from a separate folder, so that the package exists on npm and a
-trusted publisher can be attached to it.
+0.0.0 was published by hand as a placeholder, from a separate folder, because
+npm trusted publishing cannot create a package. npm staged that first publish:
+the registry lists a stub version `0.0.0-stage` next to 0.0.0, and both stay
+listed in the package's versions. The placeholder holds no library code.
+
+The first real release is 0.1.0, published through a tag (see below).
 
 To publish by hand again, from the CI artifact of the commit being released:
 

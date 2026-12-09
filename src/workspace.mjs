@@ -42,7 +42,8 @@ export function readWorkspace(path) {
         );
     }
     if (fileRef) {
-      if (location && here.endsWith(".xcodeproj")) projects.add(here);
+      if (location && here.endsWith(".xcodeproj"))
+        projects.add(existsSync(here) ? realpathSync(here) : here);
       else if (location && existsSync(join(here, "Package.swift")))
         packages = true;
       return;
@@ -102,9 +103,9 @@ export function readSchemes(path) {
         const entries = build?.children.find(
           ({ name }) => name === "BuildActionEntries",
         );
+        const launchReference = descendant(runnable, "BuildableReference");
         const reference =
-          descendant(runnable, "BuildableReference") ??
-          descendant(entries, "BuildableReference");
+          launchReference ?? descendant(entries, "BuildableReference");
         const targetId = reference?.attributes.BlueprintIdentifier;
         schemes.push({
           name: basename(name, ".xcscheme"),
@@ -112,23 +113,14 @@ export function readSchemes(path) {
           buildable:
             targetId && reference
               ? {
+                  source: launchReference ? "launch" : "build",
                   targetId,
                   targetName: reference.attributes.BlueprintName ?? null,
                   productName: reference.attributes.BuildableName ?? null,
                   container: reference.attributes.ReferencedContainer ?? null,
                 }
               : null,
-          buildScripts: (build?.children ?? []).some(
-            (section) =>
-              (section.name === "PreActions" ||
-                section.name === "PostActions") &&
-              section.children.some(
-                ({ name, attributes }) =>
-                  name === "ExecutionAction" &&
-                  attributes.ActionType ===
-                    "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction",
-              ),
-          ),
+          buildScripts: descendant(scheme, "ExecutionAction") !== undefined,
         });
       }
     }

@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import {
+  parsePbxproj,
+  parseXcproj,
   readProject,
   readSchemes,
   readWorkspace,
@@ -50,6 +59,28 @@ test("readProject accepts either definition file, a bundle, and a folder with on
     name: "XcodeProjectError",
     code: "not-found",
   });
+});
+
+test("package exports support require(esm)", () => {
+  const require = createRequire(import.meta.url);
+  const loaded = require("xcode-project");
+  assert.equal(loaded.readProject, readProject);
+  assert.equal(loaded.parsePbxproj, parsePbxproj);
+  assert.equal(loaded.parseXcproj, parseXcproj);
+});
+
+test("readProject reports not-found for nonexistent paths", (t) => {
+  const dir = scratch(t);
+  for (const missing of [
+    join(dir, "Missing"),
+    join(dir, "Missing.xcodeproj"),
+    join(dir, "Missing.xcodeproj", "project.pbxproj"),
+  ]) {
+    assert.throws(() => readProject(missing), {
+      name: "XcodeProjectError",
+      code: "not-found",
+    });
+  }
 });
 
 test("readProject names the candidates for zero and multiple bundles", (t) => {
@@ -138,6 +169,30 @@ test("workspace resolves grouped, container, and absolute references and sees lo
   }
 });
 
+test("readWorkspace realpaths existing project paths to match readProject().path", (t) => {
+  const dir = scratch(t);
+  const realDir = join(dir, "Real");
+  const projectBundle = join(realDir, "App.xcodeproj");
+  write(join(projectBundle, "project.xcproj"), '{"id":"ROOT"}');
+  const linkedDir = join(dir, "Link");
+  symlinkSync(
+    realDir,
+    linkedDir,
+    process.platform === "win32" ? "junction" : "dir",
+  );
+  const workspace = join(dir, "Example.xcworkspace");
+  write(
+    join(workspace, "contents.xcworkspacedata"),
+    `<Workspace>
+      <FileRef location="group:Link/App.xcodeproj" />
+      <FileRef location="group:Real/App.xcodeproj" />
+    </Workspace>`,
+  );
+  const result = readWorkspace(workspace);
+  const project = readProject(join(linkedDir, "App.xcodeproj"));
+  assert.deepEqual(result.projects, [project.path]);
+});
+
 function scheme(body) {
   return `<?xml version="1.0"?><Scheme>${body}</Scheme>`;
 }
@@ -148,7 +203,7 @@ const reference =
   '<BuildableReference BlueprintIdentifier="APP" BlueprintName="A &amp; B &lt;C&gt; &apos;D&apos; &quot;E&quot; &#x1F600;" BuildableName="App.app" ReferencedContainer="container:App.xcodeproj" />';
 const build = `<BuildActionEntries><BuildActionEntry>${reference}</BuildActionEntry></BuildActionEntries>`;
 
-test("schemes include workspace and project files, prefer launch references, and scope scripts to BuildAction", (t) => {
+test("schemes include workspace and project files, report buildable source, and detect any ExecutionAction", (t) => {
   const dir = scratch(t);
   const workspace = join(dir, "Top.xcworkspace");
   const project = join(dir, "App.xcodeproj");
@@ -173,41 +228,61 @@ test("schemes include workspace and project files, prefer launch references, and
   `),
   );
   write(
-    join(inProject, "LaunchOnly.xcscheme"),
+    join(inProject, "LaunchActionScript.xcscheme"),
     scheme(`
-    <!-- <BuildAction><PreActions>${action}</PreActions></BuildAction> -->
-    <BuildAction><PreActions><ExecutionAction ActionType="Mail" /></PreActions>${build}</BuildAction>
+    <BuildAction>${build}</BuildAction>
     <LaunchAction><PreActions>${action}</PreActions></LaunchAction>
   `),
   );
-  write(join(inProject, "NoBuildable.xcscheme"), scheme("<TestAction />"));
+  write(
+    join(inProject, "MailAction.xcscheme"),
+    scheme(`
+    <TestAction><PostActions><ExecutionAction ActionType="Mail" /></PostActions></TestAction>
+  `),
+  );
+  write(
+    join(inProject, "CommentOnly.xcscheme"),
+    scheme(
+      `<!-- <BuildAction><PreActions>${action}</PreActions></BuildAction> --><TestAction />`,
+    ),
+  );
   write(join(user, "User.xcscheme"), scheme("<BuildAction />"));
   const schemes = readSchemes(workspace);
   assert.deepEqual(
     schemes.map(({ name }) => name),
-    ["Pre", "LaunchOnly", "NoBuildable", "Post"],
+    ["Pre", "CommentOnly", "LaunchActionScript", "MailAction", "Post"],
   );
   assert.deepEqual(
     schemes.map(({ path }) => basename(path)),
     [
       "Pre.xcscheme",
-      "LaunchOnly.xcscheme",
-      "NoBuildable.xcscheme",
+      "CommentOnly.xcscheme",
+      "LaunchActionScript.xcscheme",
+      "MailAction.xcscheme",
       "Post.xcscheme",
     ],
   );
   assert.deepEqual(
     schemes.map(({ buildScripts }) => buildScripts),
-    [true, false, false, true],
+    [true, false, true, true, true],
   );
   assert.deepEqual(schemes[0].buildable, {
+    source: "build",
     targetId: "APP",
     targetName: "A & B <C> 'D' \"E\" 😀",
     productName: "App.app",
     container: "container:App.xcodeproj",
   });
-  assert.equal(schemes[2].buildable, null);
-  assert.equal(schemes[3].buildable.targetId, "RUN");
+  assert.equal(schemes[1].buildable, null);
+  assert.equal(schemes[2].buildable.source, "build");
+  assert.equal(schemes[3].buildable, null);
+  assert.deepEqual(schemes[4].buildable, {
+    source: "launch",
+    targetId: "RUN",
+    targetName: null,
+    productName: null,
+    container: null,
+  });
   assert.deepEqual(readSchemes(project), schemes.slice(1));
 });
 

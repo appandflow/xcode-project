@@ -9,7 +9,8 @@
   "exports": {
     ".": {
       "types": "./index.d.mts",
-      "import": "./index.mjs"
+      "import": "./index.mjs",
+      "default": "./index.mjs"
     }
   },
   "files": [
@@ -27,8 +28,8 @@
   "scripts": {
     "test": "node --test",
     "typecheck": "tsc",
-    "format": "prettier --ignore-path .gitignore --write README.md package.json tsconfig.json index.mjs index.d.mts src \"test/*.{mjs,mts}\"",
-    "format:check": "prettier --ignore-path .gitignore --check README.md package.json tsconfig.json index.mjs index.d.mts src \"test/*.{mjs,mts}\""
+    "format": "prettier --write README.md package.json tsconfig.json index.mjs index.d.mts src \"test/*.{mjs,mts}\"",
+    "format:check": "prettier --check README.md package.json tsconfig.json index.mjs index.d.mts src \"test/*.{mjs,mts}\""
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

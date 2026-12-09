@@ -54,7 +54,7 @@ for (const { name, buildable, buildScripts } of readSchemes(workspace)) {
 
 `readWorkspace(path)` accepts a workspace bundle or its `contents.xcworkspacedata`. It returns `projects` (resolved project paths) and `packages` (whether the workspace references a directory containing `Package.swift`).
 
-`readSchemes(path)` reads shared scheme files from a project or workspace and its referenced projects. Each result has a name, path, a launch buildable reference (or the first build-action entry if there is no launch reference), and a flag for build pre- or post-action scripts. It does not select a scheme or generate automatic schemes.
+`readSchemes(path)` reads shared scheme files from a project or workspace and its referenced projects. Each result has a name, path, a launch buildable reference (or the first build-action entry if there is no launch reference, indicated by `buildable.source`), and a flag for execution actions anywhere in the scheme. It does not select a scheme or generate automatic schemes.
 
 ## Errors
 
@@ -67,3 +67,4 @@ Reader and parser errors use `XcodeProjectError`. Check its `code` and `remedy`.
 - Read NeXTSTEP `project.pbxproj` and Xcode 27 JSON `project.xcproj` through one model.
 - Read Swift package products even when the JSON project has no top-level packages array. https://github.com/appandflow/stim/issues/7179
 - Avoid wildcard backtracking, preserve target IDs when they collide, and retain `__proto__` as an own build setting. https://github.com/appandflow/stim/issues/7180
+- Support `require(esm)` via the `default` export condition, map missing paths to `not-found`, guard deep nesting, decode OpenStep escapes and quoted pbxproj IDs/keys, normalize anchored base configurations, map xcproj package dependencies and `imported-products`, realpath existing workspace projects, and report `buildable.source` and any scheme `ExecutionAction` in `readSchemes`.

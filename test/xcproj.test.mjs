@@ -213,7 +213,7 @@ test("xcproj settings keep __proto__ as a JSON-comparable own key", () => {
   assert.ok(Object.hasOwn(settings, "__proto__"));
   assert.equal(JSON.stringify(settings), '{"__proto__":["target"]}');
   const debug = buildSettings(graph, target, "Debug");
-  assert.equal(Object.getPrototypeOf(debug), Object.prototype);
+  assert.equal(Object.getPrototypeOf(debug), null);
   assert.ok(Object.hasOwn(debug, "__proto__"));
   assert.deepEqual(debug.__proto__, ["target"]);
   assert.equal(buildSettings(graph, target, "Release").__proto__, "project");
@@ -352,4 +352,140 @@ test("xcproj rejects unknown required capabilities as unsupported", () => {
       return true;
     },
   );
+});
+
+test("xcproj rejects deeply nested file children with invalid-project instead of RangeError", () => {
+  const depth = 20000;
+  const source = `{"files":[${'{"children":['.repeat(depth)}{}${"}]}".repeat(depth)}]}`;
+  assert.throws(
+    () => parse(source),
+    (error) => {
+      assert.ok(error instanceof XcodeProjectError);
+      assert.equal(error.code, "invalid-project");
+      return true;
+    },
+  );
+});
+
+test("xcproj maps target package dependencies such as build tool plugins", () => {
+  const graph = parse(`{
+    "packages": [
+      { "id": "PKG", "kind": "remote", "repository": "https://example.com/lint-tools.git" }
+    ],
+    "targets": [
+      { "id": "LIB", "name": "Lib" },
+      {
+        "id": "APP",
+        "name": "App",
+        "dependencies": [
+          "LIB",
+          { "target": "LIB", "platforms": ["ios"] },
+          {
+            "id": "PLUGIN_DEP",
+            "kind": "package",
+            "package": "lint-tools",
+            "product-name": "LintPlugin",
+            "product-type": "plugin"
+          }
+        ]
+      }
+    ]
+  }`);
+  const app = targets(graph).find(({ id }) => id === "APP");
+  assert.deepEqual(app.packageProductDependencies, ["PLUGIN_DEP"]);
+  assert.equal(
+    graph.objects.get("PLUGIN_DEP").isa,
+    "XCSwiftPackageProductDependency",
+  );
+  assert.deepEqual(packageProducts(graph), [
+    { id: "PLUGIN_DEP", productName: "LintPlugin", packageId: "PKG" },
+  ]);
+});
+
+test("xcproj keeps packageId null when a product does not identify its package", () => {
+  const graph = parse(`{
+    "packages": [
+      { "id": "LOCAL", "kind": "local", "path": "Packages/Shared" }
+    ],
+    "targets": [
+      {
+        "name": "App",
+        "package-product-members": [
+          { "id": "PROD", "product-name": "Shared" }
+        ]
+      }
+    ]
+  }`);
+  assert.deepEqual(packageProducts(graph), [
+    { id: "PROD", productName: "Shared", packageId: null },
+  ]);
+});
+
+test("xcproj maps imported-products to PBXReferenceProxy entries in fileReferences", () => {
+  const graph = parse(`{
+    "imported-products": [
+      { "id": "PROXY_1", "project": "Sub.xcodeproj", "path": "<PRODUCTS>/SubKit.framework", "type": "wrapper.framework" },
+      {
+        "project": "Other.xcodeproj",
+        "products": [
+          { "id": "PROXY_2", "path": "<PRODUCTS>/libCore.a", "name": "Core", "type": "archive.ar" }
+        ]
+      }
+    ]
+  }`);
+  assert.equal(graph.objects.get("PROXY_1").isa, "PBXReferenceProxy");
+  assert.equal(graph.objects.get("PROXY_2").isa, "PBXReferenceProxy");
+  assert.deepEqual(fileReferences(graph), [
+    {
+      id: "PROXY_1",
+      name: "SubKit.framework",
+      path: "SubKit.framework",
+      sourceTree: "BUILT_PRODUCTS_DIR",
+    },
+    {
+      id: "PROXY_2",
+      name: "Core",
+      path: "libCore.a",
+      sourceTree: "BUILT_PRODUCTS_DIR",
+    },
+  ]);
+});
+
+test("xcproj resolves an anchored config file without relative-path to the anchor itself", () => {
+  const graph = parse(`{
+    "files": [
+      { "id": "BASE_CFG", "path": "Base.xcconfig" }
+    ],
+    "configurations": [
+      { "name": "Debug", "file": { "anchor": "id:BASE_CFG" } },
+      { "name": "Release", "file": { "anchor": "id:BASE_CFG", "relative-path": "" } }
+    ]
+  }`);
+  const [debug, release] = buildConfigurations(graph, graph.root);
+  assert.equal(debug.baseConfigurationReference, "BASE_CFG");
+  assert.equal(release.baseConfigurationReference, "BASE_CFG");
+  assert.equal(graph.objects.get("BASE_CFG").children, undefined);
+  assert.equal(fileReferences(graph).length, 1);
+});
+
+test("xcproj resolves scp-style package repository URLs by splitting on / and :", () => {
+  const graph = parse(`{
+    "packages": [
+      { "id": "OWNER_REPO", "kind": "remote", "repository": "git@github.com:owner/repo.git" },
+      { "id": "SOLO_REPO", "kind": "remote", "repository": "git@example.com:solo.git" }
+    ],
+    "targets": [
+      {
+        "name": "App",
+        "package-product-members": [
+          { "id": "P1", "package": "repo", "product-name": "RepoLib" },
+          { "id": "P2", "package": "solo", "product-name": "SoloLib" }
+        ]
+      }
+    ]
+  }`);
+  assert.deepEqual(packageProducts(graph), [
+    { id: "P1", productName: "RepoLib", packageId: "OWNER_REPO" },
+    { id: "P2", productName: "SoloLib", packageId: "SOLO_REPO" },
+  ]);
 });

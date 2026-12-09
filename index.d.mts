@@ -60,6 +60,7 @@ export interface Workspace {
 }
 
 export interface BuildableReference {
+  source: "launch" | "build";
   targetId: string;
   targetName: string | null;
   productName: string | null;
