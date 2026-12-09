@@ -62,7 +62,7 @@ export interface Workspace {
 }
 
 export interface BuildableReference {
-  source: "launch" | "build";
+  source: "launch" | "remote" | "build";
   targetId: string;
   targetName: string | null;
   productName: string | null;

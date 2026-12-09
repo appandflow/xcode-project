@@ -1,6 +1,6 @@
 {
   "name": "xcode-project",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read Xcode projects in both formats: project.pbxproj and project.xcproj",
   "type": "module",
   "engines": {

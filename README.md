@@ -54,13 +54,17 @@ for (const { name, buildable, buildScripts } of readSchemes(workspace)) {
 
 `readWorkspace(path)` accepts a workspace bundle or its `contents.xcworkspacedata`. It returns `projects` (resolved project paths) and `packages` (whether the workspace references a directory containing `Package.swift`).
 
-`readSchemes(path)` reads shared scheme files from a project or workspace and its referenced projects. Each result has a name, path, a launch buildable reference (or the first build-action entry if there is no launch reference, indicated by `buildable.source`), and a flag for execution actions anywhere in the scheme. It does not select a scheme or generate automatic schemes.
+`readSchemes(path)` reads shared scheme files from a project or workspace and its referenced projects. Each result has a name, path, a buildable reference, and a flag for execution actions anywhere in the scheme. `buildable.source` tells where the reference came from, checked in order: `"launch"` for a `LaunchAction` `BuildableProductRunnable`, `"remote"` for a `LaunchAction` `RemoteRunnable`, or `"build"` for the first `BuildAction` entry. It does not select a scheme or generate automatic schemes.
 
 ## Errors
 
 Reader and parser errors use `XcodeProjectError`. Check its `code` and `remedy`. For JSON projects that require an unknown capability, `unsupported` is `true`.
 
 ## Changelog
+
+### 0.1.1
+
+- `readSchemes` reports `source` `"remote"` for a `RemoteRunnable` launch reference.
 
 ### 0.1.0
 

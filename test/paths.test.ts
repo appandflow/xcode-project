@@ -364,13 +364,70 @@ test("schemes include workspace and project files, report buildable source, and 
     container: null,
   });
   assert.deepEqual(schemes[5]?.buildable, {
-    source: "launch",
+    source: "remote",
     targetId: "WATCH",
     targetName: "WatchApp",
     productName: "WatchApp.app",
     container: "container:App.xcodeproj",
   });
   assert.deepEqual(readSchemes(project), schemes.slice(1));
+});
+
+test("readSchemes reports source remote for RemoteRunnable and preserves lookup order", (t) => {
+  const dir = scratch(t);
+  const project = join(dir, "Watch.xcodeproj");
+  const shared = join(project, "xcshareddata", "xcschemes");
+  write(
+    join(shared, "1-RemoteOnly.xcscheme"),
+    scheme(`
+      <BuildAction>${build}</BuildAction>
+      <LaunchAction>
+        <RemoteRunnable runnableDebuggingMode="2" BundleIdentifier="com.apple.Carousel">
+          <BuildableReference BlueprintIdentifier="WATCH" BlueprintName="WatchApp" BuildableName="WatchApp.app" ReferencedContainer="container:Watch.xcodeproj" />
+        </RemoteRunnable>
+      </LaunchAction>
+    `),
+  );
+  write(
+    join(shared, "2-LaunchBeatsRemote.xcscheme"),
+    scheme(`
+      <BuildAction>${build}</BuildAction>
+      <LaunchAction>
+        <RemoteRunnable>
+          <BuildableReference BlueprintIdentifier="WATCH" BlueprintName="WatchApp" BuildableName="WatchApp.app" ReferencedContainer="container:Watch.xcodeproj" />
+        </RemoteRunnable>
+        <BuildableProductRunnable>
+          <BuildableReference BlueprintIdentifier="IOS" BlueprintName="App" BuildableName="App.app" ReferencedContainer="container:Watch.xcodeproj" />
+        </BuildableProductRunnable>
+      </LaunchAction>
+    `),
+  );
+  write(
+    join(shared, "3-RemoteWithoutRefFallsBackToBuild.xcscheme"),
+    scheme(`
+      <BuildAction>${build}</BuildAction>
+      <LaunchAction>
+        <RemoteRunnable runnableDebuggingMode="2" BundleIdentifier="com.apple.Carousel" />
+      </LaunchAction>
+    `),
+  );
+  const [remoteOnly, launchBeatsRemote, buildFallback] = readSchemes(project);
+  assert.deepEqual(remoteOnly?.buildable, {
+    source: "remote",
+    targetId: "WATCH",
+    targetName: "WatchApp",
+    productName: "WatchApp.app",
+    container: "container:Watch.xcodeproj",
+  });
+  assert.deepEqual(launchBeatsRemote?.buildable, {
+    source: "launch",
+    targetId: "IOS",
+    targetName: "App",
+    productName: "App.app",
+    container: "container:Watch.xcodeproj",
+  });
+  assert.equal(buildFallback?.buildable?.source, "build");
+  assert.equal(buildFallback?.buildable?.targetId, "APP");
 });
 
 test("readSchemes on a Project uses Project.path directly without searching for a child bundle", (t) => {

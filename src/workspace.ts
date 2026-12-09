@@ -120,17 +120,25 @@ export function readSchemes(path: string | Project): Scheme[] {
         const entries = build?.children.find(
           ({ name: tag }) => tag === "BuildActionEntries",
         );
-        const launchReference =
-          descendant(
-            descendant(launch, "BuildableProductRunnable"),
-            "BuildableReference",
-          ) ??
-          descendant(
-            descendant(launch, "RemoteRunnable"),
-            "BuildableReference",
-          );
+        const launchReference = descendant(
+          descendant(launch, "BuildableProductRunnable"),
+          "BuildableReference",
+        );
+        const remoteReference = launchReference
+          ? undefined
+          : descendant(
+              descendant(launch, "RemoteRunnable"),
+              "BuildableReference",
+            );
         const reference =
-          launchReference ?? descendant(entries, "BuildableReference");
+          launchReference ??
+          remoteReference ??
+          descendant(entries, "BuildableReference");
+        const source = launchReference
+          ? "launch"
+          : remoteReference
+            ? "remote"
+            : "build";
         const targetId = reference?.attributes.BlueprintIdentifier;
         schemes.push({
           name: basename(name, ".xcscheme"),
@@ -138,7 +146,7 @@ export function readSchemes(path: string | Project): Scheme[] {
           buildable:
             targetId && reference
               ? {
-                  source: launchReference ? "launch" : "build",
+                  source,
                   targetId,
                   targetName: reference.attributes.BlueprintName ?? null,
                   productName: reference.attributes.BuildableName ?? null,

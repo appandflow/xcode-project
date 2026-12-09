@@ -70,7 +70,13 @@ export function checkPublicTypes(path: string, pbx: string, xc: string) {
   const workspace: Workspace = readWorkspace(path);
   const schemes: Scheme[] = [...readSchemes(project), ...readSchemes(path)];
   const buildable: BuildableReference | null = schemes[0]?.buildable ?? null;
-  const buildableSource: "launch" | "build" | undefined = buildable?.source;
+  const buildableSource: "launch" | "remote" | "build" | undefined =
+    buildable?.source;
+  const buildableSources: BuildableReference["source"][] = [
+    "launch",
+    "remote",
+    "build",
+  ];
   const error = new XcodeProjectError(
     "unreadable",
     "Could not read project.",
@@ -94,6 +100,7 @@ export function checkPublicTypes(path: string, pbx: string, xc: string) {
     workspace,
     buildable,
     buildableSource,
+    buildableSources,
     errorCode,
     unsupported,
   };
