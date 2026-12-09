@@ -1,18 +1,19 @@
-import { REPAIR_PROJECT, XcodeProjectError } from "./error.mjs";
-import { object, pbxString } from "./values.mjs";
+import { REPAIR_PROJECT, XcodeProjectError } from "./error.js";
+import type { PbxObject, ProjectGraph } from "./types.js";
+import { object, pbxField, pbxString } from "./values.js";
 
 const SPACE = /\s/;
 const LITERAL_END = /[\s,;(){}=]/;
 
 class Reader {
   at = 0;
+  readonly source: string;
 
-  /** @param {string} source */
-  constructor(source) {
+  constructor(source: string) {
     this.source = source;
   }
 
-  parseDocument() {
+  parseDocument(): unknown {
     const value = this.value();
     this.skip();
     if (this.at < this.source.length)
@@ -20,8 +21,7 @@ class Reader {
     return value;
   }
 
-  /** @param {string} reason */
-  fail(reason) {
+  fail(reason: string): never {
     throw new XcodeProjectError(
       "invalid-project",
       `Cannot parse project.pbxproj: ${reason} at offset ${this.at}.`,
@@ -29,10 +29,10 @@ class Reader {
     );
   }
 
-  skip() {
+  skip(): void {
     const { source } = this;
     while (this.at < source.length) {
-      if (SPACE.test(source[this.at])) this.at++;
+      if (SPACE.test(source.charAt(this.at))) this.at++;
       else if (source.startsWith("/*", this.at)) {
         const end = source.indexOf("*/", this.at + 2);
         if (end < 0) this.fail("unterminated comment");
@@ -44,15 +44,13 @@ class Reader {
     }
   }
 
-  /** @param {string} char */
-  expect(char) {
+  expect(char: string): void {
     this.skip();
     if (this.source[this.at] !== char) this.fail(`expected "${char}"`);
     this.at++;
   }
 
-  /** @returns {unknown} */
-  value() {
+  value(): unknown {
     this.skip();
     const char = this.source[this.at];
     if (char === "{") return this.dictionary();
@@ -60,10 +58,12 @@ class Reader {
     return this.string();
   }
 
-  dictionary() {
+  dictionary(): Record<string, unknown> {
     this.at++;
-    /** @type {Record<string, unknown>} */
-    const result = Object.create(null);
+    const result: Record<string, unknown> = Object.create(null) as Record<
+      string,
+      unknown
+    >;
     for (;;) {
       this.skip();
       if (this.source[this.at] === "}") break;
@@ -76,10 +76,9 @@ class Reader {
     return result;
   }
 
-  list() {
+  list(): unknown[] {
     this.at++;
-    /** @type {unknown[]} */
-    const result = [];
+    const result: unknown[] = [];
     for (;;) {
       this.skip();
       if (this.source[this.at] === ")") break;
@@ -92,7 +91,7 @@ class Reader {
     return result;
   }
 
-  string() {
+  string(): string {
     const { source } = this;
     const start = this.at;
     if (source[start] === '"') {
@@ -103,7 +102,10 @@ class Reader {
       this.at++;
       return source.slice(start, this.at);
     }
-    while (this.at < source.length && !LITERAL_END.test(source[this.at])) {
+    while (
+      this.at < source.length &&
+      !LITERAL_END.test(source.charAt(this.at))
+    ) {
       if (source.startsWith("$(", this.at)) {
         let depth = 0;
         this.at++;
@@ -119,8 +121,7 @@ class Reader {
   }
 }
 
-/** @param {string} source */
-export function parsePbxSyntax(source) {
+export function parsePbxSyntax(source: string): unknown {
   try {
     return new Reader(source).parseDocument();
   } catch (cause) {
@@ -135,30 +136,23 @@ export function parsePbxSyntax(source) {
   }
 }
 
-/**
- * @param {string} source
- * @param {string} [bundle]
- * @returns {import("../index.mjs").ProjectGraph}
- */
-export function parsePbxproj(source, bundle) {
+export function parsePbxprojDocument(
+  source: string,
+  bundle?: string,
+): ProjectGraph {
   const project = object(parsePbxSyntax(source));
-  /** @type {Map<string, import("../index.mjs").PbxObject>} */
-  const objects = new Map();
-  /** @param {unknown} value */
-  const collect = (value) => {
+  const objects = new Map<string, PbxObject>();
+  const collect = (value: unknown): void => {
     for (const [id, entry] of Object.entries(object(value) ?? {})) {
       const record = object(entry);
       if (!record) continue;
-      if (typeof record.isa === "string")
-        objects.set(
-          id,
-          /** @type {import("../index.mjs").PbxObject} */ (record),
-        );
+      if (typeof pbxField(record, "isa") === "string")
+        objects.set(id, record as PbxObject);
       else collect(record);
     }
   };
   try {
-    collect(project?.objects);
+    collect(pbxField(project, "objects"));
   } catch (cause) {
     if (cause instanceof RangeError)
       throw new XcodeProjectError(
@@ -169,17 +163,21 @@ export function parsePbxproj(source, bundle) {
       );
     throw cause;
   }
-  const rootId = pbxString(project?.rootObject);
+  const rootId = pbxString(pbxField(project, "rootObject"));
   const root =
     rootId === null
       ? undefined
       : (objects.get(rootId) ??
         [...objects].find(([key]) => pbxString(key) === rootId)?.[1]);
-  if (!root || pbxString(root.isa) !== "PBXProject")
+  if (!root || pbxString(pbxField(root, "isa")) !== "PBXProject")
     throw new XcodeProjectError(
       "invalid-project",
       `No Xcode project object in ${bundle ?? "project.pbxproj"}.`,
       "Repair the project in Xcode.",
     );
   return { root, objects };
+}
+
+export function parsePbxproj(source: string): ProjectGraph {
+  return parsePbxprojDocument(source);
 }

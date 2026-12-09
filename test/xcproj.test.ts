@@ -15,7 +15,7 @@ import {
 } from "xcode-project";
 
 const bundle = "Example.xcodeproj";
-const parse = (source) => parseXcproj(source, bundle);
+const parse = (source: string) => parseXcproj(source, bundle);
 
 test("xcproj accepts Xcode comments and trailing commas outside strings", () => {
   const graph = parse(String.raw`{
@@ -53,6 +53,7 @@ test("xcproj accepts Xcode comments and trailing commas outside strings", () => 
     "build-settings": { "SDKROOT[config=Debug]": "iphoneos", },
   }`);
   const [app, kit] = targets(graph);
+  assert.ok(app && kit);
   assert.equal(app.id, "APP");
   assert.equal(app.productType, "com.apple.product-type.application");
   assert.equal(kit.productType, "com.apple.product-type.framework");
@@ -69,13 +70,16 @@ test("xcproj accepts Xcode comments and trailing commas outside strings", () => 
   assert.equal(pbxString(debug.RAW), ' /* keep */ "quoted" , } ');
   assert.equal(release.SWIFT_OPTIMIZATION_LEVEL, "-O");
   assert.equal(release.SDKROOT, undefined);
-  assert.deepEqual(swiftPackages(graph)[0].requirement, {
+  const [pkg] = swiftPackages(graph);
+  assert.ok(pkg && pkg.kind === "remote");
+  assert.deepEqual(pkg.requirement, {
     kind: "exactVersion",
     version: "1.0.0",
   });
   const [, releaseProject] = buildConfigurations(graph, graph.root);
+  assert.ok(releaseProject?.baseConfigurationReference);
   assert.equal(
-    graph.objects.get(releaseProject.baseConfigurationReference).path,
+    graph.objects.get(releaseProject.baseConfigurationReference)?.path,
     "Release.xcconfig",
   );
 });
@@ -95,7 +99,9 @@ test("xcproj conditions match each configuration without consuming sdk or arch c
     },
     "targets": [{ "name": "Test", "build-settings": {"PRIORITY[config=Debug]":"target"} }]
   }`);
-  const setting = (name) => buildSettings(graph, targets(graph)[0], name);
+  const [target] = targets(graph);
+  assert.ok(target);
+  const setting = (name: string) => buildSettings(graph, target, name);
   assert.equal(setting("Debug").LEVEL, "wildcard");
   assert.equal(setting("Debug QA").LEVEL, "wildcard");
   assert.equal(setting("Release A").LEVEL, "release");
@@ -129,7 +135,7 @@ test("xcproj glob handles empty stars and middle question marks without backtrac
   }`);
   const settings = Object.fromEntries(
     buildConfigurations(graph, graph.root).map((config) => [
-      config.name,
+      config.name ?? "",
       { ...config.settings },
     ]),
   );
@@ -149,7 +155,7 @@ test("xcproj wildcard settings are fast on stacked stars", () => {
   for (let i = 0; i < 12; i++) {
     const graph = parse(source);
     assert.deepEqual(
-      { ...buildConfigurations(graph, graph.root)[0].settings },
+      { ...buildConfigurations(graph, graph.root)[0]?.settings },
       { Y: "YES" },
     );
   }
@@ -177,26 +183,28 @@ test("xcproj reserves document ids before allocating and gives targets priority"
     ]
   }`);
   const [app, secondary] = targets(graph);
+  assert.ok(app && secondary);
   assert.equal(app.id, "APP");
   assert.equal(secondary.id, "xcproj:4");
   assert.equal(graph.objects.get("xcproj:0"), graph.root);
-  assert.equal(graph.objects.get("APP").isa, "PBXNativeTarget");
-  assert.equal(graph.objects.get("xcproj:1").path, "Claimed.swift");
-  assert.equal(graph.objects.get("xcproj:2").productName, "BuiltIn");
-  assert.equal(graph.objects.get("xcproj:3").name, "Debug");
-  assert.equal(graph.objects.get("xcproj:5").isa, "XCConfigurationList");
+  assert.equal(graph.objects.get("APP")?.isa, "PBXNativeTarget");
+  assert.equal(graph.objects.get("xcproj:1")?.path, "Claimed.swift");
+  assert.equal(graph.objects.get("xcproj:2")?.productName, "BuiltIn");
+  assert.equal(graph.objects.get("xcproj:3")?.name, "Debug");
+  assert.equal(graph.objects.get("xcproj:5")?.isa, "XCConfigurationList");
   const [base] = fileReferences(graph).filter(
     ({ name }) => name === "Base.xcconfig",
   );
+  assert.ok(base);
   assert.notEqual(base.id, app.id);
   assert.equal(
-    buildConfigurations(graph, graph.root)[0].baseConfigurationReference,
+    buildConfigurations(graph, graph.root)[0]?.baseConfigurationReference,
     base.id,
   );
   assert.ok(
-    pbxReferences(graph.objects.get(graph.root.mainGroup).children).includes(
-      base.id,
-    ),
+    pbxReferences(
+      graph.objects.get(String(graph.root.mainGroup))?.children,
+    ).includes(base.id),
   );
   assert.deepEqual(app.packageProductDependencies, ["xcproj:2"]);
 });
@@ -208,25 +216,30 @@ test("xcproj settings keep __proto__ as a JSON-comparable own key", () => {
     "targets":[{"name":"Test","build-settings":{"__proto__[config=Debug]":["target"]}}]
   }`);
   const [target] = targets(graph);
-  const [{ settings }] = buildConfigurations(graph, target);
+  assert.ok(target);
+  const [firstConfig] = buildConfigurations(graph, target);
+  assert.ok(firstConfig);
+  const { settings } = firstConfig;
   assert.equal(Object.getPrototypeOf(settings), null);
   assert.ok(Object.hasOwn(settings, "__proto__"));
   assert.equal(JSON.stringify(settings), '{"__proto__":["target"]}');
   const debug = buildSettings(graph, target, "Debug");
   assert.equal(Object.getPrototypeOf(debug), null);
   assert.ok(Object.hasOwn(debug, "__proto__"));
-  assert.deepEqual(debug.__proto__, ["target"]);
-  assert.equal(buildSettings(graph, target, "Release").__proto__, "project");
+  assert.deepEqual(debug["__proto__"], ["target"]);
+  assert.equal(buildSettings(graph, target, "Release")["__proto__"], "project");
 });
 
-test("xcproj maps bare path bases and represents xcconfig references without reading files", () => {
+test("xcproj maps bare path bases and represents xcconfig references and anchors without inventing files", () => {
   const graph = parse(`{
     "configurations": [
       {"name": "Debug", "file": ["Root", {"name":"A/B"}, "Debug.xcconfig"]},
       {"name": "Release", "file": null},
       {"name": "Test", "file": {"anchor":"id:FOLDER", "relative-path":"sub/Test.xcconfig"}},
+      {"name": "ArrayPath", "file": {"anchor":"id:FOLDER", "relative-path":["sub", {"name":"Array.xcconfig"}]}},
       {"name": "Missing", "file": "Not Here"},
-      {"name": "Ambiguous", "file": "Duplicate"}
+      {"name": "Ambiguous", "file": "Duplicate"},
+      {"name": "MissingAnchor", "file": {"anchor":"id:NOPE", "relative-path":"sub/No.xcconfig"}}
     ],
     "files": [
       {"kind":"group","name":"Root","path":"<PROJECT>","children":[
@@ -235,7 +248,6 @@ test("xcproj maps bare path bases and represents xcconfig references without rea
       {"kind":"folder","id":"FOLDER","path":"<USER:MY_ROOT>"},
       {"kind":"folder","id":"SDK","path":"<SDK>/include"},
       {"kind":"group","id":"DEV","path":"<DEVELOPER>"},
-      {"id":"xcproj:unresolved", "name":"Different"},
       {"name":"Duplicate"},
       {"name":"Duplicate"}
     ],
@@ -244,40 +256,65 @@ test("xcproj maps bare path bases and represents xcconfig references without rea
     ]}, {"id":"AGG","kind":"aggregate","name":"Group"}, {"id":"LEGACY","kind":"external-build-system","name":"External"}]
   }`);
   const [projectGroup] = pbxReferences(
-    graph.objects.get(graph.root.mainGroup).children,
+    graph.objects.get(String(graph.root.mainGroup))?.children,
   );
-  assert.equal(graph.objects.get(projectGroup).sourceTree, "SOURCE_ROOT");
-  assert.equal(graph.objects.get(projectGroup).path, undefined);
-  assert.equal(graph.objects.get("FOLDER").sourceTree, "MY_ROOT");
-  assert.equal(graph.objects.get("FOLDER").path, undefined);
-  assert.equal(graph.objects.get("SDK").sourceTree, "SDKROOT");
-  assert.equal(graph.objects.get("SDK").path, "include");
-  assert.equal(graph.objects.get("DEV").sourceTree, "DEVELOPER_DIR");
-  const [debug, release, config, missing, ambiguous] = buildConfigurations(
-    graph,
-    graph.root,
+  assert.ok(projectGroup);
+  assert.equal(graph.objects.get(projectGroup)?.sourceTree, "SOURCE_ROOT");
+  assert.equal(graph.objects.get(projectGroup)?.path, undefined);
+  assert.equal(graph.objects.get("FOLDER")?.sourceTree, "MY_ROOT");
+  assert.equal(graph.objects.get("FOLDER")?.path, undefined);
+  assert.equal(graph.objects.get("SDK")?.sourceTree, "SDKROOT");
+  assert.equal(graph.objects.get("SDK")?.path, "include");
+  assert.equal(graph.objects.get("DEV")?.sourceTree, "DEVELOPER_DIR");
+  const [debug, release, config, arrayPath, missing, ambiguous, missingAnchor] =
+    buildConfigurations(graph, graph.root);
+  assert.ok(
+    debug &&
+      release &&
+      config &&
+      arrayPath &&
+      missing &&
+      ambiguous &&
+      missingAnchor,
   );
+  assert.ok(debug.baseConfigurationReference);
   assert.equal(
-    graph.objects.get(debug.baseConfigurationReference).path,
+    graph.objects.get(debug.baseConfigurationReference)?.path,
     "Debug.xcconfig",
   );
+  assert.equal(debug.baseConfigurationAnchor, null);
+  assert.equal(debug.baseConfigurationRelativePath, null);
   assert.equal(release.baseConfigurationReference, null);
+  assert.equal(release.baseConfigurationAnchor, null);
+  assert.equal(release.baseConfigurationRelativePath, null);
+  assert.equal(config.baseConfigurationReference, null);
+  assert.equal(config.baseConfigurationAnchor, "FOLDER");
+  assert.equal(config.baseConfigurationRelativePath, "sub/Test.xcconfig");
   assert.equal(
-    graph.objects.get(config.baseConfigurationReference).path,
+    graph.objects.get(config.id)?.baseConfigurationReference,
+    undefined,
+  );
+  assert.equal(
+    graph.objects.get(config.id)?.baseConfigurationReferenceAnchor,
+    "FOLDER",
+  );
+  assert.equal(
+    graph.objects.get(config.id)?.baseConfigurationReferenceRelativePath,
     "sub/Test.xcconfig",
   );
-  assert.deepEqual(graph.objects.get("FOLDER").children, [
-    config.baseConfigurationReference,
-  ]);
-  assert.ok(missing.baseConfigurationReference);
-  assert.equal(
-    ambiguous.baseConfigurationReference,
-    missing.baseConfigurationReference,
-  );
-  assert.ok(!graph.objects.has(missing.baseConfigurationReference));
+  assert.equal(graph.objects.get("FOLDER")?.children, undefined);
+  assert.equal(arrayPath.baseConfigurationReference, null);
+  assert.equal(arrayPath.baseConfigurationAnchor, "FOLDER");
+  assert.equal(arrayPath.baseConfigurationRelativePath, "sub/Array.xcconfig");
+  for (const unresolved of [missing, ambiguous, missingAnchor]) {
+    assert.equal(unresolved.baseConfigurationReference, null);
+    assert.equal(unresolved.baseConfigurationAnchor, null);
+    assert.equal(unresolved.baseConfigurationRelativePath, null);
+  }
   const [app, agg, legacy] = targets(graph);
+  assert.ok(app && agg && legacy);
   assert.equal(
-    buildConfigurations(graph, app)[0].baseConfigurationReference,
+    buildConfigurations(graph, app)[0]?.baseConfigurationReference,
     null,
   );
   assert.equal(app.productType, "org.example.custom");
@@ -299,10 +336,10 @@ test("xcproj emits a separate product dependency for each member of an implicit 
     ],
   );
   assert.deepEqual(
-    targets(graph)[0].packageProductDependencies,
+    targets(graph)[0]?.packageProductDependencies,
     products.map(({ id }) => id),
   );
-  assert.notEqual(products[0].id, products[1].id);
+  assert.notEqual(products[0]?.id, products[1]?.id);
 });
 
 for (const source of [
@@ -385,20 +422,21 @@ test("xcproj maps target package dependencies such as build tool plugins", () =>
             "kind": "package",
             "package": "lint-tools",
             "product-name": "LintPlugin",
-            "product-type": "plugin"
+            "product-type": "build-tool-plugin"
           }
         ]
       }
     ]
   }`);
   const app = targets(graph).find(({ id }) => id === "APP");
+  assert.ok(app);
   assert.deepEqual(app.packageProductDependencies, ["PLUGIN_DEP"]);
   assert.equal(
-    graph.objects.get("PLUGIN_DEP").isa,
+    graph.objects.get("PLUGIN_DEP")?.isa,
     "XCSwiftPackageProductDependency",
   );
   assert.deepEqual(packageProducts(graph), [
-    { id: "PLUGIN_DEP", productName: "LintPlugin", packageId: "PKG" },
+    { id: "PLUGIN_DEP", productName: "plugin:LintPlugin", packageId: "PKG" },
   ]);
 });
 
@@ -421,37 +459,48 @@ test("xcproj keeps packageId null when a product does not identify its package",
   ]);
 });
 
-test("xcproj maps imported-products to PBXReferenceProxy entries in fileReferences", () => {
+test("xcproj maps imported-products to synthetic PBXReferenceProxy entries in fileReferences", () => {
   const graph = parse(`{
     "imported-products": [
-      { "id": "PROXY_1", "project": "Sub.xcodeproj", "path": "<PRODUCTS>/SubKit.framework", "type": "wrapper.framework" },
-      {
-        "project": "Other.xcodeproj",
-        "products": [
-          { "id": "PROXY_2", "path": "<PRODUCTS>/libCore.a", "name": "Core", "type": "archive.ar" }
-        ]
-      }
+      { "project": "Sub.xcodeproj", "product-id": "REMOTE_1", "path": "SubKit.framework", "type": "wrapper.framework" },
+      { "project": "Other.xcodeproj", "product-id": "REMOTE_2", "name": "Core", "path": "libCore.a", "type": "archive.ar" },
+      { "project": "Third.xcodeproj", "product-id": "REMOTE_3", "name": "NameOnly.framework", "type": "wrapper.framework" }
     ]
   }`);
-  assert.equal(graph.objects.get("PROXY_1").isa, "PBXReferenceProxy");
-  assert.equal(graph.objects.get("PROXY_2").isa, "PBXReferenceProxy");
-  assert.deepEqual(fileReferences(graph), [
-    {
-      id: "PROXY_1",
-      name: "SubKit.framework",
-      path: "SubKit.framework",
-      sourceTree: "BUILT_PRODUCTS_DIR",
-    },
-    {
-      id: "PROXY_2",
-      name: "Core",
-      path: "libCore.a",
-      sourceTree: "BUILT_PRODUCTS_DIR",
-    },
-  ]);
+  const refs = fileReferences(graph);
+  assert.equal(refs.length, 3);
+  for (const remoteId of ["REMOTE_1", "REMOTE_2", "REMOTE_3"])
+    assert.equal(graph.objects.has(remoteId), false);
+  for (const ref of refs) {
+    assert.match(ref.id, /^xcproj:/);
+    assert.equal(graph.objects.get(ref.id)?.isa, "PBXReferenceProxy");
+  }
+  assert.equal(graph.objects.get(refs[0]!.id)?.fileType, "wrapper.framework");
+  assert.equal(graph.objects.get(refs[1]!.id)?.fileType, "archive.ar");
+  assert.equal(graph.objects.get(refs[2]!.id)?.fileType, "wrapper.framework");
+  assert.deepEqual(
+    refs.map(({ id: _id, ...entry }) => entry),
+    [
+      {
+        name: "SubKit.framework",
+        path: "SubKit.framework",
+        sourceTree: "BUILT_PRODUCTS_DIR",
+      },
+      {
+        name: "Core",
+        path: "libCore.a",
+        sourceTree: "BUILT_PRODUCTS_DIR",
+      },
+      {
+        name: "NameOnly.framework",
+        path: "NameOnly.framework",
+        sourceTree: "BUILT_PRODUCTS_DIR",
+      },
+    ],
+  );
 });
 
-test("xcproj resolves an anchored config file without relative-path to the anchor itself", () => {
+test("xcproj preserves anchor without relative-path on XCBuildConfiguration", () => {
   const graph = parse(`{
     "files": [
       { "id": "BASE_CFG", "path": "Base.xcconfig" }
@@ -462,9 +511,14 @@ test("xcproj resolves an anchored config file without relative-path to the ancho
     ]
   }`);
   const [debug, release] = buildConfigurations(graph, graph.root);
-  assert.equal(debug.baseConfigurationReference, "BASE_CFG");
-  assert.equal(release.baseConfigurationReference, "BASE_CFG");
-  assert.equal(graph.objects.get("BASE_CFG").children, undefined);
+  assert.ok(debug && release);
+  assert.equal(debug.baseConfigurationReference, null);
+  assert.equal(debug.baseConfigurationAnchor, "BASE_CFG");
+  assert.equal(debug.baseConfigurationRelativePath, null);
+  assert.equal(release.baseConfigurationReference, null);
+  assert.equal(release.baseConfigurationAnchor, "BASE_CFG");
+  assert.equal(release.baseConfigurationRelativePath, null);
+  assert.equal(graph.objects.get("BASE_CFG")?.children, undefined);
   assert.equal(fileReferences(graph).length, 1);
 });
 

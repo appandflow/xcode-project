@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { parsePbxSyntax } from "#pbxproj";
 import {
   buildConfigurations,
   buildSettings,
@@ -12,7 +13,6 @@ import {
   targets,
   XcodeProjectError,
 } from "xcode-project";
-import { parsePbxSyntax } from "../src/pbxproj.mjs";
 
 test("pbxproj syntax keeps raw identifiers, versions, strings and expansions", () => {
   const source = String.raw`// !$*UTF8*$!
@@ -53,11 +53,13 @@ test("pbxproj retains the order, prototypes and raw values of the object graph",
       ROOT = { isa = PBXProject; targets = ("Z", A,); literal = $(SRCROOT)/file; };
     };
   }`);
+  const z = objects.get("Z");
+  assert.ok(z);
   assert.deepEqual([...objects.keys()], ["Z", "A", "ROOT"]);
-  assert.deepEqual(Object.keys(objects.get("Z")), ["name", "isa", "__proto__"]);
-  assert.equal(Object.getPrototypeOf(objects.get("Z")), null);
-  assert.equal(objects.get("Z").__proto__, "safe");
-  assert.equal(objects.get("Z").name, '"Zed"');
+  assert.deepEqual(Object.keys(z), ["name", "isa", "__proto__"]);
+  assert.equal(Object.getPrototypeOf(z), null);
+  assert.equal(z["__proto__"], "safe");
+  assert.equal(z.name, '"Zed"');
   assert.equal(root, objects.get("ROOT"));
   assert.equal(root.literal, "$(SRCROOT)/file");
   assert.deepEqual(
@@ -89,18 +91,22 @@ test("pbxproj graph keeps quoted setting keys and synchronized groups", () => {
     };
   }`);
   assert.equal(
-    graph.objects.get(graph.root.mainGroup).isa,
+    graph.objects.get(String(graph.root.mainGroup))?.isa,
     "PBXFileSystemSynchronizedRootGroup",
   );
+  const configObj = graph.objects.get("CONFIG");
+  assert.ok(configObj);
   assert.deepEqual(
-    { ...graph.objects.get("CONFIG").buildSettings },
+    { ...(configObj.buildSettings as Record<string, unknown>) },
     {
       SDKROOT: "iphoneos",
       '"SWIFT_EXEC[sdk=iphonesimulator*]"': '"$(SRCROOT)/swiftc"',
       '"SDKROOT[sdk=macosx*]"': "macosx",
     },
   );
-  const settings = buildSettings(graph, targets(graph)[0], "Debug");
+  const [app] = targets(graph);
+  assert.ok(app);
+  const settings = buildSettings(graph, app, "Debug");
   assert.equal(Object.getPrototypeOf(settings), null);
   assert.deepEqual(
     { ...settings },
@@ -140,72 +146,85 @@ test("buildSettings merges by decoded key with null prototype while preserving r
       };
     };
   }`);
-  const merged = buildSettings(graph, targets(graph)[0], "Debug");
+  const [app] = targets(graph);
+  assert.ok(app);
+  const merged = buildSettings(graph, app, "Debug");
   assert.equal(Object.getPrototypeOf(merged), null);
   assert.equal(
     pbxString(merged.PRODUCT_BUNDLE_IDENTIFIER),
     "org.example.target",
   );
   assert.equal(merged.OTHER_FLAG, "target");
-  assert.equal(merged.__proto__, "target");
+  assert.equal(merged["__proto__"], "target");
   assert.ok(Object.hasOwn(merged, "__proto__"));
-  assert.deepEqual(Object.keys(graph.objects.get("P_DEBUG").buildSettings), [
-    "PRODUCT_BUNDLE_IDENTIFIER",
-    '"OTHER_FLAG"',
-    '"__proto__"',
-  ]);
-  assert.deepEqual(Object.keys(graph.objects.get("T_DEBUG").buildSettings), [
-    '"PRODUCT_BUNDLE_IDENTIFIER"',
-    "OTHER_FLAG",
-    "__proto__",
-  ]);
+  assert.deepEqual(
+    Object.keys(
+      graph.objects.get("P_DEBUG")?.buildSettings as Record<string, unknown>,
+    ),
+    ["PRODUCT_BUNDLE_IDENTIFIER", '"OTHER_FLAG"', '"__proto__"'],
+  );
+  assert.deepEqual(
+    Object.keys(
+      graph.objects.get("T_DEBUG")?.buildSettings as Record<string, unknown>,
+    ),
+    ['"PRODUCT_BUNDLE_IDENTIFIER"', "OTHER_FLAG", "__proto__"],
+  );
 });
 
-test("pbxproj resolves quoted object ids and isa values without rewriting raw graph entries", () => {
+test("pbxproj resolves quoted object ids, keys, and isa values without rewriting raw graph entries", () => {
   const graph = parsePbxproj(`{
-    rootObject = "OBJ_1";
-    objects = {
+    "rootObject" = "OBJ_1";
+    "objects" = {
       "OBJ_1" = {
-        isa = "PBXProject";
-        buildConfigurationList = "OBJ_2";
-        targets = ("OBJ_3");
-        packageReferences = ("OBJ_6");
+        "isa" = "PBXProject";
+        "buildConfigurationList" = "OBJ_2";
+        "targets" = ("OBJ_3");
+        "packageReferences" = ("OBJ_6");
       };
-      "OBJ_2" = { isa = "XCConfigurationList"; buildConfigurations = ("OBJ_4"); };
+      "OBJ_2" = { "isa" = "XCConfigurationList"; "buildConfigurations" = ("OBJ_4"); };
       "OBJ_3" = {
-        isa = "PBXNativeTarget";
-        name = "App";
-        productType = "com.apple.product-type.application";
-        buildConfigurationList = "OBJ_5";
-        packageProductDependencies = ("OBJ_7");
+        "isa" = "PBXNativeTarget";
+        "name" = "App";
+        "productType" = "com.apple.product-type.application";
+        "buildConfigurationList" = "OBJ_5";
+        "packageProductDependencies" = ("OBJ_7");
       };
-      "OBJ_4" = { isa = "XCBuildConfiguration"; name = "Debug"; buildSettings = { SDKROOT = iphoneos; }; };
-      "OBJ_5" = { isa = "XCConfigurationList"; buildConfigurations = ("OBJ_8"); };
-      "OBJ_6" = { isa = "XCRemoteSwiftPackageReference"; repositoryURL = "https://example.com/pkg"; };
-      "OBJ_7" = { isa = "XCSwiftPackageProductDependency"; package = "OBJ_6"; productName = "Pkg"; };
+      "OBJ_4" = { "isa" = "XCBuildConfiguration"; "name" = "Debug"; "buildSettings" = { SDKROOT = iphoneos; }; };
+      "OBJ_5" = { "isa" = "XCConfigurationList"; "buildConfigurations" = ("OBJ_8"); };
+      "OBJ_6" = { "isa" = "XCRemoteSwiftPackageReference"; "repositoryURL" = "https://example.com/pkg"; };
+      "OBJ_7" = { "isa" = "XCSwiftPackageProductDependency"; "package" = "OBJ_6"; "productName" = "Pkg"; };
       "OBJ_8" = {
-        isa = "XCBuildConfiguration";
-        name = "Debug";
-        baseConfigurationReference = "OBJ_9";
-        buildSettings = { SWIFT_VERSION = "6.0"; };
+        "isa" = "XCBuildConfiguration";
+        "name" = "Debug";
+        "baseConfigurationReference" = "OBJ_9";
+        "buildSettings" = { SWIFT_VERSION = "6.0"; };
       };
-      "OBJ_9" = { isa = "PBXFileReference"; path = "Debug.xcconfig"; sourceTree = "<group>"; };
+      "OBJ_9" = { "isa" = "PBXFileReference"; "path" = "Debug.xcconfig"; "sourceTree" = "<group>"; };
     };
   }`);
   assert.equal(graph.root, graph.objects.get('"OBJ_1"'));
-  assert.equal(graph.root.isa, '"PBXProject"');
-  assert.deepEqual(targets(graph), [
-    {
-      id: "OBJ_3",
-      isa: "PBXNativeTarget",
-      name: "App",
-      productType: "com.apple.product-type.application",
-      packageProductDependencies: ["OBJ_7"],
-    },
+  assert.equal(graph.root['"isa"'], '"PBXProject"');
+  assert.equal(Object.hasOwn(graph.root, "isa"), false);
+  assert.deepEqual(Object.keys(graph.root), [
+    '"isa"',
+    '"buildConfigurationList"',
+    '"targets"',
+    '"packageReferences"',
   ]);
-  const [config] = buildConfigurations(graph, targets(graph)[0]);
+  const [app] = targets(graph);
+  assert.deepEqual(app, {
+    id: "OBJ_3",
+    isa: "PBXNativeTarget",
+    name: "App",
+    productType: "com.apple.product-type.application",
+    packageProductDependencies: ["OBJ_7"],
+  });
+  const [config] = buildConfigurations(graph, app);
+  assert.ok(config);
   assert.equal(config.id, "OBJ_8");
   assert.equal(config.baseConfigurationReference, "OBJ_9");
+  assert.equal(config.baseConfigurationAnchor, null);
+  assert.equal(config.baseConfigurationRelativePath, null);
   assert.equal(buildSettings(graph, "OBJ_3", "Debug").SDKROOT, "iphoneos");
   assert.equal(
     pbxString(buildSettings(graph, "OBJ_3", "Debug").SWIFT_VERSION),
@@ -232,7 +251,40 @@ test("pbxproj resolves quoted object ids and isa values without rewriting raw gr
   ]);
 });
 
-test("pbxproj buildConfigurations exposes anchored synchronized folder base configurations", () => {
+test("pbxproj targets include package products reached through PBXTargetDependency.productRef", () => {
+  const graph = parsePbxproj(`{
+    rootObject = PROJECT;
+    objects = {
+      PROJECT = { isa = PBXProject; targets = (APP, LIB); packageReferences = (PKG); };
+      PKG = { isa = XCRemoteSwiftPackageReference; repositoryURL = "https://example.com/lint-tools.git"; };
+      LIB = { isa = PBXNativeTarget; name = Lib; };
+      PROD_DIRECT = { isa = XCSwiftPackageProductDependency; package = PKG; productName = Core; };
+      PROD_PLUGIN = { isa = XCSwiftPackageProductDependency; package = PKG; productName = "plugin:LintPlugin"; };
+      DEP_TARGET = { isa = PBXTargetDependency; target = LIB; };
+      DEP_DUP = { isa = PBXTargetDependency; productRef = "PROD_DIRECT"; };
+      DEP_PLUGIN_1 = { isa = PBXTargetDependency; productRef = PROD_PLUGIN; };
+      DEP_PLUGIN_2 = { isa = "PBXTargetDependency"; "productRef" = "PROD_PLUGIN"; };
+      APP = {
+        isa = PBXNativeTarget;
+        name = App;
+        packageProductDependencies = (PROD_DIRECT);
+        dependencies = (DEP_TARGET, DEP_DUP, DEP_PLUGIN_1, DEP_PLUGIN_2);
+      };
+    };
+  }`);
+  const app = targets(graph).find(({ id }) => id === "APP");
+  assert.ok(app);
+  assert.deepEqual(app.packageProductDependencies, [
+    "PROD_DIRECT",
+    "PROD_PLUGIN",
+  ]);
+  assert.deepEqual(packageProducts(graph), [
+    { id: "PROD_DIRECT", productName: "Core", packageId: "PKG" },
+    { id: "PROD_PLUGIN", productName: "plugin:LintPlugin", packageId: "PKG" },
+  ]);
+});
+
+test("pbxproj buildConfigurations exposes baseConfigurationAnchor and baseConfigurationRelativePath", () => {
   const graph = parsePbxproj(`{
     rootObject = PROJECT;
     objects = {
@@ -256,21 +308,32 @@ test("pbxproj buildConfigurations exposes anchored synchronized folder base conf
     };
   }`);
   const [anchored, anchorOnly] = buildConfigurations(graph, graph.root);
-  assert.ok(anchored.baseConfigurationReference);
-  const file = fileReferences(graph).find(
-    ({ id }) => id === anchored.baseConfigurationReference,
-  );
-  assert.deepEqual(file, {
-    id: anchored.baseConfigurationReference,
-    name: "Debug.xcconfig",
-    path: "sub/Debug.xcconfig",
-    sourceTree: "<group>",
-  });
-  assert.equal(anchorOnly.baseConfigurationReference, "DIRECT");
+  assert.ok(anchored && anchorOnly);
+  assert.equal(anchored.baseConfigurationReference, null);
+  assert.equal(anchored.baseConfigurationAnchor, "FOLDER");
+  assert.equal(anchored.baseConfigurationRelativePath, "sub/Debug.xcconfig");
+  assert.equal(anchorOnly.baseConfigurationReference, null);
+  assert.equal(anchorOnly.baseConfigurationAnchor, "DIRECT");
+  assert.equal(anchorOnly.baseConfigurationRelativePath, null);
+  assert.deepEqual(fileReferences(graph), [
+    {
+      id: "DIRECT",
+      name: "Direct.xcconfig",
+      path: "Direct.xcconfig",
+      sourceTree: "<group>",
+    },
+  ]);
   assert.equal(
-    graph.objects.get("ANCHORED").baseConfigurationReference,
+    graph.objects.get("ANCHORED")?.baseConfigurationReference,
     undefined,
   );
+  assert.deepEqual(Object.keys(graph.objects.get("ANCHORED") ?? {}), [
+    "isa",
+    "name",
+    "baseConfigurationReferenceAnchor",
+    "baseConfigurationReferenceRelativePath",
+    "buildSettings",
+  ]);
 });
 
 test("pbxproj rejects deeply nested input with invalid-project instead of RangeError", () => {
@@ -284,13 +347,15 @@ test("pbxproj rejects deeply nested input with invalid-project instead of RangeE
   );
 });
 
-for (const [name, source, reason, offset] of [
+const MALFORMED: ReadonlyArray<readonly [string, string, string, number]> = [
   ["comment", "{} /* no end", "unterminated comment", 3],
   ["quoted value", '{ name = "no end', "unterminated string", 16],
   ["delimiter", "{ name = (one two); }", 'expected "," or ")"', 14],
   ["terminator", "{ name = value }", 'expected ";"', 15],
   ["trailing text", "{} x", "unexpected text after the project", 3],
-]) {
+];
+
+for (const [name, source, reason, offset] of MALFORMED) {
   test(`pbxproj reports the offset for a malformed ${name}`, () => {
     assert.throws(
       () => parsePbxproj(source),
@@ -327,6 +392,7 @@ test("raw value decoders handle OpenStep escapes and literal tabs while keeping 
   assert.equal(pbxString('"  literal  "'), "  literal  ");
   assert.equal(pbxString('"a\\nb\\tc\\"\\\\"'), 'a\nb\tc"\\');
   assert.equal(pbxString('"\\U0041\\U00e9\\UD83D\\UDE00"'), "Aé😀");
+  assert.equal(pbxString('"\\U9\\U41x\\U0e9\\U00411\\Uz"'), "\tAxéA1Uz");
   assert.equal(pbxString('"\\101\\1022"'), "AB2");
   assert.equal(pbxString('"a\tb"'), "a\tb");
   assert.equal(pbxString(undefined), null);

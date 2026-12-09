@@ -2,7 +2,7 @@
 
 Read Xcode projects without running Xcode. Both `project.pbxproj` and the Xcode 27 JSON `project.xcproj` format use the same object model.
 
-Read-only ESM with TypeScript declarations and no runtime dependencies. Requires Node.js 20.19.4 or later in the 20.x line, or Node.js 22.12.0 or later.
+Written in TypeScript with bundled type declarations, read-only ESM, and no runtime dependencies. Requires Node.js 20.19.4 or later in the 20.x line, or Node.js 22.12.0 or later.
 
 ```sh
 npm install xcode-project
@@ -32,7 +32,7 @@ Use `parsePbxproj(source)` or `parseXcproj(source, bundleName)` for strings. Bot
 ## Inspect the model
 
 - `targets(project)` lists native, aggregate, and external build system targets. Includes the ID, name, product type, and package product dependency IDs.
-- `buildConfigurations(project, owner)` lists configurations for the project root or a target. Pass a target from `targets()`, a graph object, or its ID. Each configuration includes its raw settings and any base configuration reference.
+- `buildConfigurations(project, owner)` lists configurations for the project root or a target. Pass a target from `targets()`, a graph object, or its ID. Each configuration includes its raw settings and any base configuration reference or anchor.
 - `buildSettings(project, target, configuration)` overlays inline target settings on inline project settings. For JSON projects it applies `[config=...]` conditions, including `*` and `?`. It leaves other conditions and variables unresolved and does not read `.xcconfig` files.
 - `swiftPackages(project)` lists local paths and remote repositories with version requirements. `packageProducts(project)` lists product dependencies, including those declared without a project-level package entry. A product's `packageId` is `null` when its package is not known.
 - `fileReferences(project)` lists file references with their stored path and source tree. It does not resolve source trees or walk the filesystem.

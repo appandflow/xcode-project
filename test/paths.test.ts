@@ -9,7 +9,7 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import {
   parsePbxproj,
   parseXcproj,
@@ -17,15 +17,16 @@ import {
   readSchemes,
   readWorkspace,
   XcodeProjectError,
+  type Project,
 } from "xcode-project";
 
-function scratch(t) {
+function scratch(t: TestContext): string {
   const dir = mkdtempSync(join(tmpdir(), "xcode-project-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 
-function write(path, text) {
+function write(path: string, text: string): string {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, text);
   return path;
@@ -43,10 +44,13 @@ test("readProject accepts either definition file, a bundle, and a folder with on
   );
   const xcFile = write(join(xc, "project.xcproj"), '{"id":"ROOT"}');
   write(join(pbxFolder, "Ignored.xcodeproj"), "not a bundle");
-  for (const [format, bundle, inputs] of [
+  const cases: ReadonlyArray<
+    readonly ["pbxproj" | "xcproj", string, string[]]
+  > = [
     ["pbxproj", pbx, [pbxFile, pbx, pbxFolder]],
     ["xcproj", xc, [xcFile, xc, xcFolder]],
-  ]) {
+  ];
+  for (const [format, bundle, inputs] of cases) {
     for (const path of inputs) {
       const project = readProject(path);
       assert.equal(project.format, format);
@@ -63,13 +67,17 @@ test("readProject accepts either definition file, a bundle, and a folder with on
 
 test("package exports support require(esm)", () => {
   const require = createRequire(import.meta.url);
-  const loaded = require("xcode-project");
+  const loaded = require("xcode-project") as {
+    readProject: typeof readProject;
+    parsePbxproj: typeof parsePbxproj;
+    parseXcproj: typeof parseXcproj;
+  };
   assert.equal(loaded.readProject, readProject);
   assert.equal(loaded.parsePbxproj, parsePbxproj);
   assert.equal(loaded.parseXcproj, parseXcproj);
 });
 
-test("readProject reports not-found for nonexistent paths", (t) => {
+test("readProject, readWorkspace, and readSchemes report not-found for nonexistent paths", (t) => {
   const dir = scratch(t);
   for (const missing of [
     join(dir, "Missing"),
@@ -80,7 +88,35 @@ test("readProject reports not-found for nonexistent paths", (t) => {
       name: "XcodeProjectError",
       code: "not-found",
     });
+    assert.throws(() => readSchemes(missing), {
+      name: "XcodeProjectError",
+      code: "not-found",
+    });
   }
+  for (const missingWorkspace of [
+    join(dir, "Missing.xcworkspace"),
+    join(dir, "Missing.xcworkspace", "contents.xcworkspacedata"),
+  ]) {
+    assert.throws(() => readWorkspace(missingWorkspace), {
+      name: "XcodeProjectError",
+      code: "not-found",
+    });
+    assert.throws(() => readSchemes(missingWorkspace), {
+      name: "XcodeProjectError",
+      code: "not-found",
+    });
+  }
+  const missingProject: Project = {
+    format: "xcproj",
+    path: join(dir, "Gone.xcodeproj"),
+    directory: dir,
+    root: { isa: "PBXProject" },
+    objects: new Map(),
+  };
+  assert.throws(() => readSchemes(missingProject), {
+    name: "XcodeProjectError",
+    code: "not-found",
+  });
 });
 
 test("readProject names the candidates for zero and multiple bundles", (t) => {
@@ -158,7 +194,7 @@ test("workspace resolves grouped, container, and absolute references and sees lo
   for (const path of [workspace, data]) {
     const result = readWorkspace(path);
     assert.deepEqual(
-      result.projects.map((path) => relative(dir, path)),
+      result.projects.map((projectPath) => relative(dir, projectPath)),
       [
         join("Apps", "A & B.xcodeproj"),
         join("Apps", "Nested", "C D.xcodeproj"),
@@ -193,7 +229,7 @@ test("readWorkspace realpaths existing project paths to match readProject().path
   assert.deepEqual(result.projects, [project.path]);
 });
 
-function scheme(body) {
+function scheme(body: string): string {
   return `<?xml version="1.0"?><Scheme>${body}</Scheme>`;
 }
 
@@ -228,6 +264,13 @@ test("schemes include workspace and project files, report buildable source, and 
   `),
   );
   write(
+    join(inProject, "Remote.xcscheme"),
+    scheme(`
+    <BuildAction>${build}</BuildAction>
+    <LaunchAction><RemoteRunnable><BuildableReference BlueprintIdentifier="WATCH" BlueprintName="WatchApp" BuildableName="WatchApp.app" ReferencedContainer="container:App.xcodeproj" /></RemoteRunnable></LaunchAction>
+  `),
+  );
+  write(
     join(inProject, "LaunchActionScript.xcscheme"),
     scheme(`
     <BuildAction>${build}</BuildAction>
@@ -250,7 +293,14 @@ test("schemes include workspace and project files, report buildable source, and 
   const schemes = readSchemes(workspace);
   assert.deepEqual(
     schemes.map(({ name }) => name),
-    ["Pre", "CommentOnly", "LaunchActionScript", "MailAction", "Post"],
+    [
+      "Pre",
+      "CommentOnly",
+      "LaunchActionScript",
+      "MailAction",
+      "Post",
+      "Remote",
+    ],
   );
   assert.deepEqual(
     schemes.map(({ path }) => basename(path)),
@@ -260,33 +310,71 @@ test("schemes include workspace and project files, report buildable source, and 
       "LaunchActionScript.xcscheme",
       "MailAction.xcscheme",
       "Post.xcscheme",
+      "Remote.xcscheme",
     ],
   );
   assert.deepEqual(
     schemes.map(({ buildScripts }) => buildScripts),
-    [true, false, true, true, true],
+    [true, false, true, true, true, false],
   );
-  assert.deepEqual(schemes[0].buildable, {
+  assert.deepEqual(schemes[0]?.buildable, {
     source: "build",
     targetId: "APP",
     targetName: "A & B <C> 'D' \"E\" 😀",
     productName: "App.app",
     container: "container:App.xcodeproj",
   });
-  assert.equal(schemes[1].buildable, null);
-  assert.equal(schemes[2].buildable.source, "build");
-  assert.equal(schemes[3].buildable, null);
-  assert.deepEqual(schemes[4].buildable, {
+  assert.equal(schemes[1]?.buildable, null);
+  assert.equal(schemes[2]?.buildable?.source, "build");
+  assert.equal(schemes[3]?.buildable, null);
+  assert.deepEqual(schemes[4]?.buildable, {
     source: "launch",
     targetId: "RUN",
     targetName: null,
     productName: null,
     container: null,
   });
+  assert.deepEqual(schemes[5]?.buildable, {
+    source: "launch",
+    targetId: "WATCH",
+    targetName: "WatchApp",
+    productName: "WatchApp.app",
+    container: "container:App.xcodeproj",
+  });
   assert.deepEqual(readSchemes(project), schemes.slice(1));
 });
 
-for (const [description, xml] of [
+test("readSchemes on a Project uses Project.path directly without searching for a child bundle", (t) => {
+  const dir = scratch(t);
+  const customBundle = join(dir, "CustomBundle");
+  write(
+    join(customBundle, "xcshareddata", "xcschemes", "Direct.xcscheme"),
+    scheme(`<BuildAction>${build}</BuildAction>`),
+  );
+  write(
+    join(
+      customBundle,
+      "Child.xcodeproj",
+      "xcshareddata",
+      "xcschemes",
+      "Child.xcscheme",
+    ),
+    scheme(`<BuildAction>${build}</BuildAction>`),
+  );
+  const project: Project = {
+    format: "xcproj",
+    path: customBundle,
+    directory: dir,
+    root: { isa: "PBXProject" },
+    objects: new Map(),
+  };
+  assert.deepEqual(
+    readSchemes(project).map(({ name }) => name),
+    ["Direct"],
+  );
+});
+
+const INVALID_WORKSPACES: ReadonlyArray<readonly [string, string]> = [
   ["unbalanced elements", "<Workspace><Group></Workspace>"],
   ["more than one root", "<Workspace/><Workspace/>"],
   ["a doctype", '<!DOCTYPE Workspace SYSTEM "no-read.dtd"><Workspace/>'],
@@ -304,7 +392,9 @@ for (const [description, xml] of [
     "an unsupported project reference",
     '<Workspace><FileRef location="developer:App.xcodeproj"/></Workspace>',
   ],
-]) {
+];
+
+for (const [description, xml] of INVALID_WORKSPACES) {
   test(`workspace refuses ${description} with a typed error`, (t) => {
     const dir = scratch(t);
     const file = write(

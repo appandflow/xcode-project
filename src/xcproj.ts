@@ -1,16 +1,14 @@
-import { XcodeProjectError } from "./error.mjs";
-import { matchesGlob } from "./glob.mjs";
-import { object } from "./values.mjs";
-
-/** @typedef {import("../index.mjs").PbxObject} PbxObject */
+import { XcodeProjectError } from "./error.js";
+import { matchesGlob } from "./glob.js";
+import type { PbxObject, ProjectGraph } from "./types.js";
+import { object } from "./values.js";
 
 const RESAVE =
   "Open the project in Xcode and save it, which rewrites project.xcproj in its canonical form, then retry.";
 
 // apple/xcode-project-format reads project.xcproj as JSON5; Xcode writes JSON strings, trailing commas and comments.
-/** @param {string} source */
-function parse(source) {
-  const pieces = [];
+function parse(source: string): unknown {
+  const pieces: string[] = [];
   let comma = -1;
   let valueBeforeComma = false;
   const special = /["/,\]}]/g;
@@ -40,7 +38,11 @@ function parse(source) {
       at = close + 1;
     } else if (source.startsWith("//", end)) {
       at = end + 2;
-      while (at < source.length && !/[\r\n\u2028\u2029]/.test(source[at])) at++;
+      while (
+        at < source.length &&
+        !/[\r\n\u2028\u2029]/.test(source.charAt(at))
+      )
+        at++;
       pieces.push(" ");
     } else if (source.startsWith("/*", end)) {
       const close = source.indexOf("*/", end + 2);
@@ -58,43 +60,35 @@ function parse(source) {
   return JSON.parse(pieces.join(""));
 }
 
-/** @param {unknown} value
- * @returns {unknown[]}
- */
-function list(value) {
+function list(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
-/** @param {unknown} value */
-function text(value) {
+function text(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
 
-/** @param {string} value */
-function raw(value) {
+function raw(value: string): string {
   return value === "" || /^\s|\s$|^"/.test(value)
     ? JSON.stringify(value)
     : value;
 }
 
-/** @param {unknown} value */
-function setting(value) {
+function setting(value: unknown): unknown {
   if (typeof value === "string") return raw(value);
   return Array.isArray(value)
     ? value.map((entry) => (typeof entry === "string" ? raw(entry) : entry))
     : value;
 }
 
-/** @type {Record<string, string>} */
-const PATH_BASES = {
+const PATH_BASES: Record<string, string> = {
   PROJECT: "SOURCE_ROOT",
   PRODUCTS: "BUILT_PRODUCTS_DIR",
   SDK: "SDKROOT",
   DEVELOPER: "DEVELOPER_DIR",
 };
 
-/** @param {string} value */
-function filePath(value) {
+function filePath(value: string): { sourceTree: string; path: string } {
   const [user, variable = "", userPath = ""] =
     /^<USER:((?:\\.|[^>\\])*)>(?:\/(.*))?$/s.exec(value) ?? [];
   if (user)
@@ -111,8 +105,7 @@ function filePath(value) {
   };
 }
 
-/** @type {Record<string, string>} */
-const REFERENCE_KINDS = {
+const REFERENCE_KINDS: Record<string, string> = {
   "file-reference": "PBXFileReference",
   "reference-proxy": "PBXReferenceProxy",
   group: "PBXGroup",
@@ -121,23 +114,22 @@ const REFERENCE_KINDS = {
   "version-group": "XCVersionGroup",
 };
 
-/** @type {Record<string, string>} */
-const TARGET_KINDS = {
+const TARGET_KINDS: Record<string, string> = {
   native: "PBXNativeTarget",
   aggregate: "PBXAggregateTarget",
   "external-build-system": "PBXLegacyTarget",
 };
 
-/** @param {unknown} value */
-function requirement(value) {
+function requirement(value: unknown): Record<string, string> | undefined {
   const version = object(value) ?? {};
-  for (const [key, kind, field] of [
+  const specs: ReadonlyArray<readonly [string, string, string]> = [
     ["revision", "revision", "revision"],
     ["branch", "branch", "branch"],
     ["version", "exactVersion", "version"],
     ["up-to-next-minor-version", "upToNextMinorVersion", "minimumVersion"],
     ["up-to-next-major-version", "upToNextMajorVersion", "minimumVersion"],
-  ]) {
+  ];
+  for (const [key, kind, field] of specs) {
     const entry = text(version[key]);
     if (entry !== null) return { kind, [field]: raw(entry) };
   }
@@ -151,10 +143,10 @@ function requirement(value) {
       minimumVersion: raw(min),
       maximumVersion: raw(max),
     };
+  return undefined;
 }
 
-/** @param {string} value */
-function packageName(value) {
+function packageName(value: string): string {
   return (
     value
       .split(/[/:]/)
@@ -165,14 +157,8 @@ function packageName(value) {
   );
 }
 
-/**
- * @param {string} source
- * @param {string} bundleName
- * @returns {import("../index.mjs").ProjectGraph}
- */
-export function parseXcproj(source, bundleName) {
-  /** @type {Record<string, unknown>} */
-  let document;
+export function parseXcproj(source: string, bundleName: string): ProjectGraph {
+  let document: Record<string, unknown>;
   try {
     const parsed = object(parse(source));
     if (!parsed) throw new SyntaxError("The document is not an object");
@@ -194,8 +180,8 @@ export function parseXcproj(source, bundleName) {
       { unsupported: true },
     );
 
-  const reserved = new Set();
-  const pending = [/** @type {unknown} */ (document)];
+  const reserved = new Set<string>();
+  const pending: unknown[] = [document];
   while (pending.length) {
     const node = pending.pop();
     if (Array.isArray(node)) {
@@ -220,26 +206,23 @@ export function parseXcproj(source, bundleName) {
     (entry) => object(entry) ?? {},
   );
   const targetIds = new Set(
-    targetNodes.map((target) => text(target.id)).filter(Boolean),
+    targetNodes
+      .map((target) => text(target.id))
+      .filter((id): id is string => Boolean(id)),
   );
-  /** @type {Map<string, PbxObject>} */
-  const objects = new Map();
+  const objects = new Map<string, PbxObject>();
   let next = 0;
-  const syntheticId = () => {
-    let id;
+  const syntheticId = (): string => {
+    let id: string;
     do id = `xcproj:${next++}`;
     while (reserved.has(id));
     return id;
   };
-  const unresolved = reserved.has("xcproj:unresolved")
-    ? syntheticId()
-    : "xcproj:unresolved";
-  /**
-   * @param {PbxObject} entry
-   * @param {unknown} [preferred]
-   * @param {boolean} [isTarget]
-   */
-  const add = (entry, preferred, isTarget = false) => {
+  const add = (
+    entry: PbxObject,
+    preferred?: unknown,
+    isTarget = false,
+  ): string => {
     const id = text(preferred);
     const key =
       id && !objects.has(id) && (isTarget || !targetIds.has(id))
@@ -249,22 +232,21 @@ export function parseXcproj(source, bundleName) {
     return key;
   };
 
-  /** @type {Map<string, {name: string, children: string[], parent: string | null}>} */
-  const tree = new Map();
-  /** @type {Map<string, string>} */
-  const fileIds = new Map();
-  /**
-   * @param {Record<string, unknown>} node
-   * @param {string} parent
-   */
-  const reference = (node, parent) => {
+  const tree = new Map<
+    string,
+    { name: string; children: string[]; parent: string | null }
+  >();
+  const fileIds = new Map<string, string>();
+  const reference = (node: Record<string, unknown>, parent: string): string => {
     const kind = text(node.kind) ?? "file-reference";
     const location = filePath(text(node.path) ?? "");
     const type = text(node.type);
     const name = text(node.name);
-    /** @type {PbxObject} */
-    const entry = {
-      isa: Object.hasOwn(REFERENCE_KINDS, kind) ? REFERENCE_KINDS[kind] : kind,
+    const mappedKind = Object.hasOwn(REFERENCE_KINDS, kind)
+      ? REFERENCE_KINDS[kind]
+      : undefined;
+    const entry: PbxObject = {
+      isa: mappedKind ?? kind,
       sourceTree: raw(location.sourceTree),
       ...(location.path ? { path: raw(location.path) } : {}),
       ...(name === null ? {} : { name: raw(name) }),
@@ -284,44 +266,23 @@ export function parseXcproj(source, bundleName) {
     });
     return id;
   };
-  /** @param {Record<string, unknown>} node */
-  const importedProduct = (node) => {
-    const nested = Array.isArray(node.products)
-      ? node.products
-      : Array.isArray(node.children)
-        ? node.children
-        : null;
-    if (nested) {
-      for (const child of nested) importedProduct(object(child) ?? {});
-      return;
-    }
-    const rawPath = text(node.path);
-    const productPath = rawPath ?? text(node.product);
-    const location =
-      productPath !== null
-        ? rawPath !== null || productPath.startsWith("<")
-          ? filePath(productPath)
-          : { sourceTree: "BUILT_PRODUCTS_DIR", path: productPath }
-        : null;
+  // RemoteTargetProduct in apple/xcode-project-format; product-id belongs to the container item proxy, not the reference.
+  const importedProduct = (node: Record<string, unknown>): void => {
     const name = text(node.name);
-    const type = text(node.type) ?? text(node["file-type"]);
-    /** @type {PbxObject} */
-    const entry = {
+    const path = text(node.path) ?? name;
+    const type = text(node.type);
+    const entry: PbxObject = {
       isa: "PBXReferenceProxy",
-      sourceTree: raw(location ? location.sourceTree : "BUILT_PRODUCTS_DIR"),
-      ...(location?.path ? { path: raw(location.path) } : {}),
+      sourceTree: "BUILT_PRODUCTS_DIR",
+      ...(path ? { path: raw(path) } : {}),
       ...(name === null ? {} : { name: raw(name) }),
       ...(type ? { fileType: raw(type) } : {}),
     };
-    const id = add(entry, node.id);
-    const originalId = text(node.id);
-    if (originalId && !fileIds.has(originalId)) fileIds.set(originalId, id);
+    add(entry);
   };
-  /** @type {PbxObject} */
-  const mainGroup = { isa: "PBXGroup", sourceTree: "<group>" };
+  const mainGroup: PbxObject = { isa: "PBXGroup", sourceTree: "<group>" };
   const mainGroupId = add(mainGroup, document["root-group-debug-id"]);
-  /** @type {string[]} */
-  let topLevel;
+  let topLevel: string[];
   try {
     topLevel = list(document.files).map((node) =>
       reference(object(node) ?? {}, mainGroupId),
@@ -341,8 +302,7 @@ export function parseXcproj(source, bundleName) {
   mainGroup.children = topLevel;
   tree.set(mainGroupId, { name: "", children: topLevel, parent: null });
 
-  /** @param {unknown} value */
-  const namePath = (value) => {
+  const namePath = (value: unknown): string | null => {
     if (typeof value === "string" && value.startsWith("id:"))
       return fileIds.get(value.slice(3)) ?? null;
     const components =
@@ -367,51 +327,55 @@ export function parseXcproj(source, bundleName) {
     return at === mainGroupId ? null : at;
   };
 
-  /** @param {unknown} value */
-  const configurationFile = (value) => {
-    if (value === undefined || value === null) return undefined;
+  const configurationFile = (value: unknown): Record<string, string> => {
+    if (value === undefined || value === null) return {};
     const anchored = object(value);
-    if (!anchored || !("anchor" in anchored))
-      return namePath(value) ?? unresolved;
+    if (!anchored || !("anchor" in anchored)) {
+      const ref = namePath(value);
+      return ref ? { baseConfigurationReference: raw(ref) } : {};
+    }
     const anchor = namePath(anchored.anchor);
-    const folder = anchor === null ? undefined : objects.get(anchor);
-    if (!folder) return unresolved;
+    if (anchor === null || !objects.has(anchor)) return {};
     const relative = anchored["relative-path"];
     if (relative === undefined || relative === null || relative === "")
-      return anchor;
-    const path = (
-      typeof relative === "string" ? relative.split("/") : list(relative)
-    ).map((component) => text(component) ?? text(object(component)?.name));
-    if (path.length === 0) return anchor;
-    if (path.some((component) => component === null)) return unresolved;
-    const id = add({
-      isa: "PBXFileReference",
-      sourceTree: "<group>",
-      path: raw(path.join("/")),
-    });
-    folder.children = [...list(folder.children), id];
-    return id;
+      return { baseConfigurationReferenceAnchor: raw(anchor) };
+    if (typeof relative === "string")
+      return {
+        baseConfigurationReferenceAnchor: raw(anchor),
+        baseConfigurationReferenceRelativePath: raw(relative),
+      };
+    if (!Array.isArray(relative)) return {};
+    if (relative.length === 0)
+      return { baseConfigurationReferenceAnchor: raw(anchor) };
+    const parts = relative.map(
+      (component) => text(component) ?? text(object(component)?.name),
+    );
+    if (parts.some((component) => component === null)) return {};
+    return {
+      baseConfigurationReferenceAnchor: raw(anchor),
+      baseConfigurationReferenceRelativePath: raw(parts.join("/")),
+    };
   };
 
-  /** @param {unknown} value */
-  const configurationEntries = (value) =>
+  const configurationEntries = (
+    value: unknown,
+  ): Map<string, Record<string, unknown> | null> =>
     new Map(
       list(value).flatMap((entry) => {
         const config = object(entry);
         const name = text(entry) ?? text(config?.name);
-        return name === null ? [] : [/** @type {const} */ ([name, config])];
+        return name === null ? [] : ([[name, config]] as const);
       }),
     );
   const configs = configurationEntries(document.configurations);
-  /**
-   * @param {Record<string, unknown>} owner
-   * @param {ReturnType<typeof configurationEntries>} files
-   */
-  const configurationList = (owner, files) => {
-    const byName = new Map(
+  const configurationList = (
+    owner: Record<string, unknown>,
+    files: Map<string, Record<string, unknown> | null>,
+  ): string => {
+    const byName = new Map<string, Record<string, unknown>>(
       [...configs.keys()].map((name) => [
         name,
-        /** @type {Record<string, unknown>} */ (Object.create(null)),
+        Object.create(null) as Record<string, unknown>,
       ]),
     );
     const assignments = Object.entries(
@@ -440,13 +404,12 @@ export function parseXcproj(source, bundleName) {
         isa: "XCConfigurationList",
         buildConfigurations: [...byName].map(([name, buildSettings]) => {
           const config = files.get(name);
-          const base = configurationFile(config?.file);
           return add(
             {
               isa: "XCBuildConfiguration",
               name: raw(name),
               buildSettings,
-              ...(base ? { baseConfigurationReference: base } : {}),
+              ...configurationFile(config?.file),
             },
             config?.id,
           );
@@ -459,8 +422,7 @@ export function parseXcproj(source, bundleName) {
     );
   };
 
-  /** @type {Map<string, string | null>} */
-  const packagesByName = new Map();
+  const packagesByName = new Map<string, string | null>();
   const packageReferences = list(document.packages).map((value) => {
     const entry = object(value) ?? {};
     const local = entry.kind === "local";
@@ -481,10 +443,15 @@ export function parseXcproj(source, bundleName) {
     return id;
   });
 
-  /** @param {Record<string, unknown>} record */
-  const addPackageProduct = (record) => {
+  const addPackageProduct = (record: Record<string, unknown>): string => {
     const product = object(record.product) ?? record;
-    const productName = text(product["product-name"]) ?? text(record.product);
+    const baseName = text(product["product-name"]) ?? text(record.product);
+    const productType =
+      text(product["product-type"]) ?? text(record["product-type"]);
+    const productName =
+      baseName !== null && productType === "build-tool-plugin"
+        ? `plugin:${baseName}`
+        : baseName;
     const packageIdentity = text(product.package);
     const packageId = packageIdentity
       ? packagesByName.get(packageIdentity.toLowerCase())
@@ -520,9 +487,12 @@ export function parseXcproj(source, bundleName) {
           : [];
       }),
     ];
+    const mappedKind = Object.hasOwn(TARGET_KINDS, kind)
+      ? TARGET_KINDS[kind]
+      : undefined;
     return add(
       {
-        isa: Object.hasOwn(TARGET_KINDS, kind) ? TARGET_KINDS[kind] : kind,
+        isa: mappedKind ?? kind,
         name: raw(text(target.name) ?? ""),
         ...(productType ? { productType: raw(productType) } : {}),
         ...(product ? { productReference: product } : {}),
@@ -536,8 +506,7 @@ export function parseXcproj(source, bundleName) {
     );
   });
 
-  /** @type {PbxObject} */
-  const root = {
+  const root: PbxObject = {
     isa: "PBXProject",
     mainGroup: mainGroupId,
     buildConfigurationList: configurationList(document, configs),

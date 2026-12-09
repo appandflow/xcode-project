@@ -30,6 +30,8 @@ export interface BuildConfiguration {
   name: string | null;
   settings: BuildSettings;
   baseConfigurationReference: string | null;
+  baseConfigurationAnchor: string | null;
+  baseConfigurationRelativePath: string | null;
 }
 
 export type SwiftPackage =
@@ -81,42 +83,3 @@ export type XcodeProjectErrorCode =
   | "invalid-project"
   | "invalid-xml"
   | "unsupported";
-
-export declare class XcodeProjectError extends Error {
-  constructor(
-    code: XcodeProjectErrorCode,
-    message: string,
-    remedy: string,
-    options?: { cause?: unknown; unsupported?: boolean },
-  );
-  readonly name: "XcodeProjectError";
-  readonly code: XcodeProjectErrorCode;
-  readonly remedy: string;
-  readonly unsupported: boolean;
-}
-
-export declare function readProject(path: string): Project;
-export declare function parsePbxproj(source: string): ProjectGraph;
-export declare function parseXcproj(
-  source: string,
-  bundleName: string,
-): ProjectGraph;
-export declare function targets(project: ProjectGraph): Target[];
-export declare function buildConfigurations(
-  project: ProjectGraph,
-  owner: ConfigurationOwner,
-): BuildConfiguration[];
-export declare function buildSettings(
-  project: ProjectGraph,
-  target: ConfigurationOwner,
-  configuration: string,
-): BuildSettings;
-export declare function swiftPackages(project: ProjectGraph): SwiftPackage[];
-export declare function packageProducts(
-  project: ProjectGraph,
-): PackageProduct[];
-export declare function fileReferences(project: ProjectGraph): FileReference[];
-export declare function pbxString(value: unknown): string | null;
-export declare function pbxReferences(value: unknown): string[];
-export declare function readWorkspace(path: string): Workspace;
-export declare function readSchemes(path: string | Project): Scheme[];

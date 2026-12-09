@@ -6,12 +6,12 @@ import {
   statSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { REPAIR_PROJECT, XcodeProjectError } from "./error.mjs";
-import { parsePbxproj } from "./pbxproj.mjs";
-import { parseXcproj } from "./xcproj.mjs";
+import { isEnoent, REPAIR_PROJECT, XcodeProjectError } from "./error.js";
+import { parsePbxprojDocument } from "./pbxproj.js";
+import type { Project } from "./types.js";
+import { parseXcproj } from "./xcproj.js";
 
-/** @param {string} path */
-export function projectBundle(path) {
+export function projectBundle(path: string): string {
   const name = basename(path);
   if (name === "project.pbxproj" || name === "project.xcproj")
     return dirname(path);
@@ -29,7 +29,8 @@ export function projectBundle(path) {
     )
     .map((entry) => entry.name)
     .sort();
-  if (candidates.length === 0)
+  const [first] = candidates;
+  if (!first)
     throw new XcodeProjectError(
       "not-found",
       `No .xcodeproj found in ${path}.`,
@@ -41,14 +42,10 @@ export function projectBundle(path) {
       `Several .xcodeproj bundles found in ${path}: ${candidates.join(", ")}.`,
       "Pass the path to the .xcodeproj bundle you want.",
     );
-  return join(path, candidates[0]);
+  return join(path, first);
 }
 
-/**
- * @param {string} path
- * @returns {import("../index.mjs").Project}
- */
-export function readProject(path) {
+export function readProject(path: string): Project {
   try {
     const bundle = realpathSync(projectBundle(path));
     const name = basename(path);
@@ -73,7 +70,7 @@ export function readProject(path) {
         REPAIR_PROJECT,
       );
     const graph = hasPbx
-      ? parsePbxproj(readFileSync(pbx, "utf8"), bundle)
+      ? parsePbxprojDocument(readFileSync(pbx, "utf8"), bundle)
       : parseXcproj(readFileSync(xc, "utf8"), basename(bundle));
     return {
       format: hasPbx ? "pbxproj" : "xcproj",
@@ -83,11 +80,7 @@ export function readProject(path) {
     };
   } catch (cause) {
     if (cause instanceof XcodeProjectError) throw cause;
-    const missing =
-      typeof cause === "object" &&
-      cause !== null &&
-      "code" in cause &&
-      cause.code === "ENOENT";
+    const missing = isEnoent(cause);
     throw new XcodeProjectError(
       missing ? "not-found" : "unreadable",
       missing
@@ -96,9 +89,7 @@ export function readProject(path) {
       missing
         ? "Pass an Xcode project bundle or project file."
         : REPAIR_PROJECT,
-      {
-        cause,
-      },
+      { cause },
     );
   }
 }

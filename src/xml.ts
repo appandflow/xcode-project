@@ -1,9 +1,13 @@
 import { readFileSync } from "node:fs";
-import { XcodeProjectError } from "./error.mjs";
+import { isEnoent, XcodeProjectError } from "./error.js";
 
-/** @typedef {{name: string, attributes: Record<string, string>, children: Element[]}} Element */
+export interface Element {
+  name: string;
+  attributes: Record<string, string>;
+  children: Element[];
+}
 
-const ENTITIES = new Map([
+const ENTITIES = new Map<string, string>([
   ["amp", "&"],
   ["apos", "'"],
   ["gt", ">"],
@@ -11,38 +15,40 @@ const ENTITIES = new Map([
   ["quot", '"'],
 ]);
 
-/** @param {string} value */
-function decode(value) {
-  return value.replace(/&(?:([^&;<\s]+);)?/g, (_, entity) => {
-    const named = ENTITIES.get(entity);
-    if (named !== undefined) return named;
-    const number = /^#x[0-9a-f]+$/i.test(entity)
-      ? parseInt(entity.slice(2), 16)
-      : /^#[0-9]+$/.test(entity)
-        ? Number(entity.slice(1))
-        : NaN;
-    if (
-      number === 9 ||
-      number === 10 ||
-      number === 13 ||
-      (number >= 0x20 && number <= 0xd7ff) ||
-      (number >= 0xe000 && number <= 0xfffd) ||
-      (number >= 0x10000 && number <= 0x10ffff)
-    )
-      return String.fromCodePoint(number);
-    throw new Error(`Invalid XML entity ${entity ? `&${entity};` : "&"}.`);
-  });
+function decode(value: string): string {
+  return value.replace(
+    /&(?:([^&;<\s]+);)?/g,
+    (_, entity: string | undefined) => {
+      const named = entity === undefined ? undefined : ENTITIES.get(entity);
+      if (named !== undefined) return named;
+      const number =
+        entity === undefined
+          ? NaN
+          : /^#x[0-9a-f]+$/i.test(entity)
+            ? parseInt(entity.slice(2), 16)
+            : /^#[0-9]+$/.test(entity)
+              ? Number(entity.slice(1))
+              : NaN;
+      if (
+        number === 9 ||
+        number === 10 ||
+        number === 13 ||
+        (number >= 0x20 && number <= 0xd7ff) ||
+        (number >= 0xe000 && number <= 0xfffd) ||
+        (number >= 0x10000 && number <= 0x10ffff)
+      )
+        return String.fromCodePoint(number);
+      throw new Error(`Invalid XML entity ${entity ? `&${entity};` : "&"}.`);
+    },
+  );
 }
 
-/** @param {string} source */
-function parseXml(source) {
+function parseXml(source: string): Element {
   const name = /[:A-Z_a-z][:\w.-]*/y;
   const attribute = /\s+([:A-Z_a-z][:\w.-]*)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/y;
   const tagEnd = /\s*(\/?>)/y;
-  /** @type {Element[]} */
-  const stack = [];
-  /** @type {Element | undefined} */
-  let root;
+  const stack: Element[] = [];
+  let root: Element | undefined;
   let at = 0;
 
   while (at < source.length) {
@@ -79,10 +85,9 @@ function parseXml(source) {
     if (!match) throw new Error(`Invalid XML tag at offset ${at}.`);
     const tag = match[0];
     at = name.lastIndex;
-    /** @type {Element} */
-    const element = {
+    const element: Element = {
       name: tag,
-      attributes: Object.create(null),
+      attributes: Object.create(null) as Record<string, string>,
       children: [],
     };
     if (!closing) {
@@ -92,11 +97,12 @@ function parseXml(source) {
         field;
         field = attribute.exec(source)
       ) {
-        const key = field[1];
+        const key = field[1] ?? "";
+        const rawValue = field[2] ?? field[3] ?? "";
         if (Object.hasOwn(element.attributes, key))
           throw new Error(`Duplicate XML attribute ${key}.`);
         element.attributes[key] = decode(
-          (field[2] ?? field[3]).replace(/\r\n?|[\n\t]/g, " "),
+          rawValue.replace(/\r\n?|[\n\t]/g, " "),
         );
         at = attribute.lastIndex;
       }
@@ -122,19 +128,20 @@ function parseXml(source) {
   return root;
 }
 
-/**
- * @param {string} path
- * @param {string} rootName
- */
-export function readXml(path, rootName) {
-  let source;
+export function readXml(path: string, rootName: string): Element {
+  let source: string;
   try {
     source = readFileSync(path, "utf8");
   } catch (cause) {
+    const missing = isEnoent(cause);
     throw new XcodeProjectError(
-      "unreadable",
-      `Could not read ${path}: ${cause instanceof Error ? cause.message : String(cause)}`,
-      "Check the workspace or shared scheme in Xcode.",
+      missing ? "not-found" : "unreadable",
+      missing
+        ? `No file found at ${path}.`
+        : `Could not read ${path}: ${cause instanceof Error ? cause.message : String(cause)}`,
+      missing
+        ? "Pass an existing workspace or shared scheme."
+        : "Check the workspace or shared scheme in Xcode.",
       { cause },
     );
   }

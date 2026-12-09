@@ -6,17 +6,22 @@
   "engines": {
     "node": "^20.19.4 || >=22.12.0"
   },
+  "main": "./dist/index.js",
   "exports": {
     ".": {
-      "types": "./index.d.mts",
-      "import": "./index.mjs",
-      "default": "./index.mjs"
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "imports": {
+    "#pbxproj": {
+      "types": "./dist/pbxproj.d.ts",
+      "default": "./dist/pbxproj.js"
     }
   },
   "files": [
-    "index.mjs",
-    "index.d.mts",
-    "src",
+    "dist",
     "LICENSE",
     "README.md"
   ],
@@ -26,10 +31,12 @@
     "url": "git+https://github.com/appandflow/xcode-project.git"
   },
   "scripts": {
-    "test": "node --test",
-    "typecheck": "tsc",
-    "format": "prettier --write README.md package.json tsconfig.json index.mjs index.d.mts src \"test/*.{mjs,mts}\"",
-    "format:check": "prettier --check README.md package.json tsconfig.json index.mjs index.d.mts src \"test/*.{mjs,mts}\""
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node -e \"require('node:fs').rmSync('.test-build', { recursive: true, force: true })\" && tsc -p tsconfig.test.json && node -e \"const fs=require('node:fs'),cp=require('node:child_process');const files=fs.readdirSync('.test-build').filter(f=>f.endsWith('.test.js')).sort().map(f=>'.test-build/'+f);process.exit(cp.spawnSync(process.execPath,['--test',...files],{stdio:'inherit'}).status??1)\"",
+    "format": "prettier --write README.md package.json tsconfig.json tsconfig.build.json tsconfig.test.json src test",
+    "format:check": "prettier --check README.md package.json tsconfig.json tsconfig.build.json tsconfig.test.json src test",
+    "prepack": "npm run build"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

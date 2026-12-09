@@ -39,10 +39,26 @@ export function checkPublicTypes(path: string, pbx: string, xc: string) {
   ];
   const root: PbxObject = project.root;
   const objects: Map<string, PbxObject> = project.objects;
-  const found: Target[] = targets(graphs[0]);
-  const owners: ConfigurationOwner[] = [root, found[0], found[0].id];
-  const configs: BuildConfiguration[] = buildConfigurations(project, owners[0]);
-  const settings: BuildSettings = buildSettings(project, found[0], "Debug");
+  const firstGraph = graphs[0];
+  if (!firstGraph) throw new Error("Missing graph");
+  const found: Target[] = targets(firstGraph);
+  const firstTarget = found[0];
+  if (!firstTarget) throw new Error("Missing target");
+  const owners: ConfigurationOwner[] = [root, firstTarget, firstTarget.id];
+  const firstOwner = owners[0];
+  if (!firstOwner) throw new Error("Missing owner");
+  const configs: BuildConfiguration[] = buildConfigurations(
+    project,
+    firstOwner,
+  );
+  const firstConfig = configs[0];
+  const baseRef: string | null | undefined =
+    firstConfig?.baseConfigurationReference;
+  const baseAnchor: string | null | undefined =
+    firstConfig?.baseConfigurationAnchor;
+  const baseRelativePath: string | null | undefined =
+    firstConfig?.baseConfigurationRelativePath;
+  const settings: BuildSettings = buildSettings(project, firstTarget, "Debug");
   const name: string | null = pbxString(settings.PRODUCT_NAME);
   const ids: string[] = pbxReferences(root.targets);
   const packages: SwiftPackage[] = swiftPackages(project);
@@ -53,7 +69,7 @@ export function checkPublicTypes(path: string, pbx: string, xc: string) {
   const files: FileReference[] = fileReferences(project);
   const workspace: Workspace = readWorkspace(path);
   const schemes: Scheme[] = [...readSchemes(project), ...readSchemes(path)];
-  const buildable: BuildableReference | null = schemes[0].buildable;
+  const buildable: BuildableReference | null = schemes[0]?.buildable ?? null;
   const buildableSource: "launch" | "build" | undefined = buildable?.source;
   const error = new XcodeProjectError(
     "unreadable",
@@ -67,6 +83,9 @@ export function checkPublicTypes(path: string, pbx: string, xc: string) {
     format,
     objects,
     configs,
+    baseRef,
+    baseAnchor,
+    baseRelativePath,
     name,
     ids,
     urls,

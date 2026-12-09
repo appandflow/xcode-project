@@ -25,6 +25,7 @@ jobs:
       - run: npm ci
       - run: npm run format:check
       - run: npm run typecheck
+      - run: npm run build
       - run: npm test
   package:
     needs: test
@@ -58,9 +59,16 @@ jobs:
         with:
           name: npm-package
           path: package
-      - name: Install the tarball and read a fixture
+      - name: Verify tarball contents, install, and read a fixture
         shell: bash
         run: |
+          entries=$(tar -tzf package/xcode-project-*.tgz | tr -d '\r')
+          printf '%s\n' "$entries" | grep -qx 'package/dist/index.js'
+          printf '%s\n' "$entries" | grep -qx 'package/dist/index.d.ts'
+          if printf '%s\n' "$entries" | grep -qE '^package/(src|test)(/|$)'; then
+            echo "Unexpected src or test entries in tarball" >&2
+            exit 1
+          fi
           dir=$(mktemp -d)
           cd "$dir"
           npm init -y > /dev/null

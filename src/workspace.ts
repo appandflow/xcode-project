@@ -1,26 +1,19 @@
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { XcodeProjectError } from "./error.mjs";
-import { projectBundle } from "./project.mjs";
-import { readXml } from "./xml.mjs";
+import { isEnoent, XcodeProjectError } from "./error.js";
+import { projectBundle } from "./project.js";
+import type { Project, Scheme, Workspace } from "./types.js";
+import { readXml, type Element } from "./xml.js";
 
-/**
- * @param {string} path
- * @returns {import("../index.mjs").Workspace}
- */
-export function readWorkspace(path) {
+export function readWorkspace(path: string): Workspace {
   const file =
     basename(path) === "contents.xcworkspacedata"
       ? path
       : join(path, "contents.xcworkspacedata");
   const containerBase = dirname(dirname(resolve(file)));
-  const projects = new Set();
+  const projects = new Set<string>();
   let packages = false;
-  /**
-   * @param {ReturnType<typeof readXml>} node
-   * @param {string} base
-   */
-  const walk = (node, base) => {
+  const walk = (node: Element, base: string): void => {
     const location = node.attributes.location;
     const fileRef = node.name === "FileRef";
     let here = base;
@@ -54,34 +47,38 @@ export function readWorkspace(path) {
   return { projects: [...projects], packages };
 }
 
-/**
- * @param {ReturnType<typeof readXml> | undefined} node
- * @param {string} name
- * @returns {ReturnType<typeof readXml> | undefined}
- */
-function descendant(node, name) {
+function descendant(
+  node: Element | undefined,
+  name: string,
+): Element | undefined {
   for (const child of node?.children ?? []) {
     if (child.name === name) return child;
     const match = descendant(child, name);
     if (match) return match;
   }
+  return undefined;
 }
 
-/**
- * @param {string | import("../index.mjs").Project} path
- * @returns {import("../index.mjs").Scheme[]}
- */
-export function readSchemes(path) {
+export function readSchemes(path: string | Project): Scheme[] {
+  const displayPath = typeof path === "string" ? path : path.path;
   try {
-    const input = typeof path === "string" ? path : path.path;
-    const workspace =
-      basename(input) === "contents.xcworkspacedata" ? dirname(input) : input;
-    const owners = basename(workspace).endsWith(".xcworkspace")
-      ? [workspace, ...readWorkspace(workspace).projects]
-      : [projectBundle(input)];
-    const seen = new Set();
-    /** @type {import("../index.mjs").Scheme[]} */
-    const schemes = [];
+    let owners: string[];
+    if (typeof path !== "string") {
+      owners = [realpathSync(path.path)];
+    } else {
+      const isWorkspaceFile = basename(path) === "contents.xcworkspacedata";
+      const workspace = isWorkspaceFile ? dirname(path) : path;
+      if (isWorkspaceFile || basename(workspace).endsWith(".xcworkspace")) {
+        owners = [workspace, ...readWorkspace(path).projects];
+      } else {
+        const name = basename(path);
+        if (name === "project.pbxproj" || name === "project.xcproj")
+          realpathSync(path);
+        owners = [realpathSync(projectBundle(path))];
+      }
+    }
+    const seen = new Set<string>();
+    const schemes: Scheme[] = [];
     for (const owner of owners) {
       const shared = join(owner, "xcshareddata", "xcschemes");
       if (!existsSync(shared)) continue;
@@ -89,27 +86,34 @@ export function readSchemes(path) {
       if (seen.has(directory)) continue;
       seen.add(directory);
       for (const name of readdirSync(directory)
-        .filter((name) => name.endsWith(".xcscheme"))
+        .filter((entry) => entry.endsWith(".xcscheme"))
         .sort()) {
-        const path = join(directory, name);
-        const scheme = readXml(path, "Scheme");
+        const schemePath = join(directory, name);
+        const scheme = readXml(schemePath, "Scheme");
         const build = scheme.children.find(
-          ({ name }) => name === "BuildAction",
+          ({ name: tag }) => tag === "BuildAction",
         );
         const launch = scheme.children.find(
-          ({ name }) => name === "LaunchAction",
+          ({ name: tag }) => tag === "LaunchAction",
         );
-        const runnable = descendant(launch, "BuildableProductRunnable");
         const entries = build?.children.find(
-          ({ name }) => name === "BuildActionEntries",
+          ({ name: tag }) => tag === "BuildActionEntries",
         );
-        const launchReference = descendant(runnable, "BuildableReference");
+        const launchReference =
+          descendant(
+            descendant(launch, "BuildableProductRunnable"),
+            "BuildableReference",
+          ) ??
+          descendant(
+            descendant(launch, "RemoteRunnable"),
+            "BuildableReference",
+          );
         const reference =
           launchReference ?? descendant(entries, "BuildableReference");
         const targetId = reference?.attributes.BlueprintIdentifier;
         schemes.push({
           name: basename(name, ".xcscheme"),
-          path,
+          path: schemePath,
           buildable:
             targetId && reference
               ? {
@@ -127,10 +131,15 @@ export function readSchemes(path) {
     return schemes;
   } catch (cause) {
     if (cause instanceof XcodeProjectError) throw cause;
+    const missing = isEnoent(cause);
     throw new XcodeProjectError(
-      "unreadable",
-      `Could not read shared Xcode schemes: ${cause instanceof Error ? cause.message : String(cause)}`,
-      "Check the project or workspace in Xcode.",
+      missing ? "not-found" : "unreadable",
+      missing
+        ? `No Xcode project or workspace found at ${displayPath}.`
+        : `Could not read shared Xcode schemes: ${cause instanceof Error ? cause.message : String(cause)}`,
+      missing
+        ? "Pass an existing Xcode project or workspace."
+        : "Check the project or workspace in Xcode.",
       { cause },
     );
   }

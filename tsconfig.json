@@ -2,10 +2,14 @@
   "compilerOptions": {
     "target": "ES2022",
     "module": "NodeNext",
+    "moduleResolution": "NodeNext",
     "strict": true,
+    "noUncheckedIndexedAccess": true,
     "noEmit": true,
-    "allowJs": true,
-    "checkJs": true
+    "paths": {
+      "xcode-project": ["./src/index.ts"],
+      "#pbxproj": ["./src/pbxproj.ts"]
+    }
   },
-  "include": ["index.mjs", "index.d.mts", "src/**/*.mjs", "test/types.mts"]
+  "include": ["src/**/*.ts", "test/**/*.ts"]
 }

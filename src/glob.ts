@@ -1,11 +1,7 @@
-/**
- * @param {string} pattern
- * @param {string} text
- */
-export function matchesGlob(pattern, text) {
+export function matchesGlob(pattern: string, text: string): boolean {
   const parts = pattern.split("*");
-  const prefix = parts[0];
-  const suffix = parts.length > 1 ? parts[parts.length - 1] : "";
+  const prefix = parts[0] ?? "";
+  const suffix = parts.length > 1 ? (parts[parts.length - 1] ?? "") : "";
   const end = text.length - suffix.length;
   if (prefix.length > end || (parts.length === 1 && prefix.length !== end))
     return false;
@@ -26,41 +22,41 @@ export function matchesGlob(pattern, text) {
       if (at < 0) return false;
       continue;
     }
-    const masks = new Map();
+    const masks = new Map<string, bigint>();
     let any = 0n;
     let bit = 1n;
-    for (let j = 0; j < part.length; j++, bit <<= 1n) {
-      const char = part[j];
+    for (const char of part) {
       if (char === "?") any |= bit;
       else masks.set(char, (masks.get(char) ?? 0n) | bit);
+      bit <<= 1n;
     }
     const match = bit >> 1n;
     let state = 0n;
     while (at < end && !(state & match)) {
-      state = ((state << 1n) | 1n) & (any | (masks.get(text[at++]) ?? 0n));
+      state =
+        ((state << 1n) | 1n) & (any | (masks.get(text.charAt(at++)) ?? 0n));
     }
     if (!(state & match)) return false;
   }
   return true;
 }
 
-/**
- * @param {string} part
- * @param {string} text
- * @param {number} at
- * @param {number} end
- */
-function findLiteral(part, text, at, end) {
+function findLiteral(
+  part: string,
+  text: string,
+  at: number,
+  end: number,
+): number {
   const fallback = [0];
   for (let i = 1, matched = 0; i < part.length; i++) {
     while (matched && part[matched] !== part[i])
-      matched = fallback[matched - 1];
+      matched = fallback[matched - 1] ?? 0;
     if (part[matched] === part[i]) matched++;
     fallback.push(matched);
   }
   for (let matched = 0; at < end; at++) {
     while (matched && part[matched] !== text[at])
-      matched = fallback[matched - 1];
+      matched = fallback[matched - 1] ?? 0;
     if (part[matched] === text[at] && ++matched === part.length) return at + 1;
   }
   return -1;
