@@ -1,0 +1,46 @@
+{
+  "name": "xcode-project",
+  "version": "0.1.0",
+  "description": "Read Xcode projects in both formats: project.pbxproj and project.xcproj",
+  "type": "module",
+  "engines": {
+    "node": "^20.19.4 || >=22.12.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.mts",
+      "import": "./index.mjs"
+    }
+  },
+  "files": [
+    "index.mjs",
+    "index.d.mts",
+    "src",
+    "LICENSE",
+    "README.md"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/appandflow/xcode-project.git"
+  },
+  "scripts": {
+    "test": "node --test",
+    "typecheck": "tsc",
+    "format": "prettier --ignore-path .gitignore --write README.md package.json tsconfig.json index.mjs index.d.mts src \"test/*.{mjs,mts}\"",
+    "format:check": "prettier --ignore-path .gitignore --check README.md package.json tsconfig.json index.mjs index.d.mts src \"test/*.{mjs,mts}\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "prettier": "^3.0.0",
+    "typescript": "^5.0.0"
+  },
+  "keywords": [
+    "xcode",
+    "xcodeproj",
+    "pbxproj",
+    "xcproj",
+    "xcworkspace",
+    "swift"
+  ]
+}

@@ -3,3 +3,5 @@ prebuilds/
 build/
 bin/
 src/
+test/fixtures/
+scripts/fixtures/.build/

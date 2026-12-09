@@ -1,0 +1,15 @@
+{
+  "project": {
+    "configurations": [
+      "Debug",
+      "Release"
+    ],
+    "name": "HelloWorld",
+    "schemes": [
+      "HelloWorld"
+    ],
+    "targets": [
+      "HelloWorld"
+    ]
+  }
+}

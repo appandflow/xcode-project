@@ -1,0 +1,21 @@
+{
+  "project": {
+    "configurations": [
+      "Debug",
+      "Release"
+    ],
+    "name": "Packages",
+    "schemes": [
+      "FixtureApp",
+      "FixtureApp",
+      "FixtureExtension",
+      "FixtureFramework"
+    ],
+    "targets": [
+      "FixtureApp",
+      "FixtureExtension",
+      "FixtureFramework",
+      "FixtureTests"
+    ]
+  }
+}

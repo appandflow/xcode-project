@@ -1,0 +1,73 @@
+name: CI
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+        node: [20.19.4, 22]
+    runs-on: ${{ matrix.os }}
+    name: test (${{ matrix.os }}, node ${{ matrix.node }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm test
+  package:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm pack
+      - run: tar -tvzf xcode-project-*.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-package
+          path: xcode-project-*.tgz
+  smoke:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-package
+          path: package
+      - name: Install the tarball and read a fixture
+        shell: bash
+        run: |
+          dir=$(mktemp -d)
+          cd "$dir"
+          npm init -y > /dev/null
+          npm install --ignore-scripts --no-audit --no-fund "$GITHUB_WORKSPACE"/package/xcode-project-*.tgz
+          cp -R "$GITHUB_WORKSPACE/test/fixtures/rn-bare/xcproj/HelloWorld.xcodeproj" .
+          node --input-type=module -e "
+            import { readProject, targets } from 'xcode-project';
+            const project = readProject('HelloWorld.xcodeproj');
+            console.log(project.format, targets(project).length);
+          "
