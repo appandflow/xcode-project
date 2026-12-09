@@ -17,6 +17,8 @@ the `v0.1.0` tag (run 48368242947), through trusted publishing with provenance:
 attestation. npm took a few minutes to list the version after the publish step
 succeeded.
 
+0.1.1 was released the same way from the `v0.1.1` tag, with provenance.
+
 To publish by hand again, from the CI artifact of the commit being released:
 
 ```sh
