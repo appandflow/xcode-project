@@ -1,5 +1,6 @@
+node_modules/
 package-lock.json
-prebuilds/
-build/
-bin/
-src/
+dist/
+.test-build/
+test/fixtures/
+scripts/fixtures/.build/

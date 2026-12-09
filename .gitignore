@@ -1,3 +1,6 @@
 node_modules/
+dist/
+.test-build/
 *.tgz
 .scratch/
+scripts/fixtures/.build/

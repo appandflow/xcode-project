@@ -1,0 +1,112 @@
+{
+  "default-configuration": "Release",
+  "configurations": [
+    "Debug",
+    "Release",
+  ],
+  "localizations": {
+    "development": "en",
+    "supported": [
+      "Base",
+    ],
+  },
+  "packages": [
+    {
+      "kind": "remote",
+      "repository": "https://github.com/apple/swift-argument-parser",
+      "version": {
+        "up-to-next-major-version": "1.0.0",
+      },
+    }, {
+      "kind": "local",
+      "path": "LocalPackage",
+    },
+  ],
+  "files": [
+    {
+      "kind": "group",
+      "name": "Products",
+      "children": [
+        { "path": "<PRODUCTS>/FixtureApp.app", "id": "A10000000000000000000007", "type": "wrapper.application" },
+        { "path": "<PRODUCTS>/FixtureExtension.appex", "id": "A10000000000000000000008", "type": "wrapper.app-extension" },
+        { "path": "<PRODUCTS>/FixtureFramework.framework", "id": "A10000000000000000000009", "type": "wrapper.framework" },
+        { "path": "<PRODUCTS>/FixtureTests.xctest", "id": "A1000000000000000000000A", "type": "wrapper.cfbundle" },
+      ],
+    },
+  ],
+  "targets": [
+    {
+      "name": "FixtureApp",
+      "id": "A10000000000000000000003",
+      "product": "Products/FixtureApp.app",
+      "product-type": "application",
+      "build-phases": [
+        "frameworks",
+      ],
+      "package-product-members": [
+        {
+          "package": "swift-argument-parser",
+          "product-name": "ArgumentParser",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+      ],
+      "build-settings": {
+        "PRODUCT_BUNDLE_IDENTIFIER": "org.example.fixture",
+      },
+    }, {
+      "name": "FixtureExtension",
+      "id": "A10000000000000000000004",
+      "product": "Products/FixtureExtension.appex",
+      "product-type": "app-extension",
+      "build-phases": [
+        "frameworks",
+      ],
+      "package-product-members": [
+        {
+          "package": "swift-argument-parser",
+          "product-name": "ArgumentParser",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+      ],
+      "build-settings": {
+        "PRODUCT_BUNDLE_IDENTIFIER": "org.example.fixture.extension",
+      },
+    }, {
+      "name": "FixtureFramework",
+      "id": "A10000000000000000000005",
+      "product": "Products/FixtureFramework.framework",
+      "product-type": "framework",
+      "build-phases": [
+        "frameworks",
+      ],
+      "package-product-members": [
+        {
+          "product-name": "LocalPackage",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+      ],
+      "build-settings": {
+        "PRODUCT_BUNDLE_IDENTIFIER": "org.example.fixture.framework",
+      },
+    }, {
+      "name": "FixtureTests",
+      "id": "A10000000000000000000006",
+      "product": "Products/FixtureTests.xctest",
+      "product-type": "bundle.unit-test",
+      "build-settings": {
+        "PRODUCT_BUNDLE_IDENTIFIER": "org.example.fixture.tests",
+      },
+    },
+  ],
+  "build-settings": {
+    "GENERATE_INFOPLIST_FILE": "YES",
+    "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+    "PRODUCT_NAME": "$(TARGET_NAME)",
+    "SDKROOT": "iphoneos",
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug]": "DEBUG",
+    "SWIFT_COMPILATION_MODE[config=Release]": "wholemodule",
+    "SWIFT_OPTIMIZATION_LEVEL[config=Debug]": "-Onone",
+    "SWIFT_OPTIMIZATION_LEVEL[config=Release]": "-O",
+    "SWIFT_VERSION": "5.0",
+  },
+}

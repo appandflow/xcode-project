@@ -1,0 +1,181 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A1000000000000000000000E /* ArgumentParser in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000011; };
+		A1000000000000000000000F /* ArgumentParser in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000012; };
+		A10000000000000000000010 /* LocalPackage in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000013; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		A10000000000000000000007 /* FixtureApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = FixtureApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000008 /* FixtureExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = FixtureExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000009 /* FixtureFramework.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = FixtureFramework.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1000000000000000000000A /* FixtureTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = FixtureTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A1000000000000000000000B /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A1000000000000000000000E,); runOnlyForDeploymentPostprocessing = 0; };
+		A1000000000000000000000C /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A1000000000000000000000F,); runOnlyForDeploymentPostprocessing = 0; };
+		A1000000000000000000000D /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000010,); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A10000000000000000000001 = {
+			isa = PBXGroup;
+			children = (A10000000000000000000002 /* Products */,);
+			sourceTree = "<group>";
+		};
+		A10000000000000000000002 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000007 /* FixtureApp.app */,
+				A10000000000000000000008 /* FixtureExtension.appex */,
+				A10000000000000000000009 /* FixtureFramework.framework */,
+				A1000000000000000000000A /* FixtureTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A10000000000000000000003 /* FixtureApp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000021;
+			buildPhases = (A1000000000000000000000B /* Frameworks */,);
+			buildRules = ();
+			dependencies = ();
+			name = FixtureApp;
+			packageProductDependencies = (A10000000000000000000011 /* ArgumentParser */,);
+			productReference = A10000000000000000000007 /* FixtureApp.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A10000000000000000000004 /* FixtureExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000022;
+			buildPhases = (A1000000000000000000000C /* Frameworks */,);
+			buildRules = ();
+			dependencies = ();
+			name = FixtureExtension;
+			packageProductDependencies = (A10000000000000000000012 /* ArgumentParser */,);
+			productReference = A10000000000000000000008 /* FixtureExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		A10000000000000000000005 /* FixtureFramework */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000023;
+			buildPhases = (A1000000000000000000000D /* Frameworks */,);
+			buildRules = ();
+			dependencies = ();
+			name = FixtureFramework;
+			packageProductDependencies = (A10000000000000000000013 /* LocalPackage */,);
+			productReference = A10000000000000000000009 /* FixtureFramework.framework */;
+			productType = "com.apple.product-type.framework";
+		};
+		A10000000000000000000006 /* FixtureTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000024;
+			buildPhases = ();
+			buildRules = ();
+			dependencies = ();
+			name = FixtureTests;
+			productReference = A1000000000000000000000A /* FixtureTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A10000000000000000000000 /* Project object */ = {
+			isa = PBXProject;
+			buildConfigurationList = A10000000000000000000020;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base,);
+			mainGroup = A10000000000000000000001;
+			packageReferences = (
+				A10000000000000000000014 /* swift-argument-parser */,
+				A10000000000000000000015 /* LocalPackage */,
+			);
+			productRefGroup = A10000000000000000000002 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A10000000000000000000003 /* FixtureApp */,
+				A10000000000000000000004 /* FixtureExtension */,
+				A10000000000000000000005 /* FixtureFramework */,
+				A10000000000000000000006 /* FixtureTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin XCBuildConfiguration section */
+		A10000000000000000000030 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A10000000000000000000031 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		A10000000000000000000032 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = org.example.fixture; }; name = Debug; };
+		A10000000000000000000033 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = org.example.fixture; }; name = Release; };
+		A10000000000000000000034 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = org.example.fixture.extension; }; name = Debug; };
+		A10000000000000000000035 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = org.example.fixture.extension; }; name = Release; };
+		A10000000000000000000036 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = org.example.fixture.framework; }; name = Debug; };
+		A10000000000000000000037 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = org.example.fixture.framework; }; name = Release; };
+		A10000000000000000000038 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = org.example.fixture.tests; }; name = Debug; };
+		A10000000000000000000039 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = org.example.fixture.tests; }; name = Release; };
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A10000000000000000000020 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000030, A10000000000000000000031,); defaultConfigurationName = Release; defaultConfigurationIsVisible = 0; };
+		A10000000000000000000021 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000032, A10000000000000000000033,); defaultConfigurationName = Release; defaultConfigurationIsVisible = 0; };
+		A10000000000000000000022 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000034, A10000000000000000000035,); defaultConfigurationName = Release; defaultConfigurationIsVisible = 0; };
+		A10000000000000000000023 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000036, A10000000000000000000037,); defaultConfigurationName = Release; defaultConfigurationIsVisible = 0; };
+		A10000000000000000000024 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000038, A10000000000000000000039,); defaultConfigurationName = Release; defaultConfigurationIsVisible = 0; };
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A10000000000000000000015 /* LocalPackage */ = {isa = XCLocalSwiftPackageReference; relativePath = LocalPackage; };
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A10000000000000000000014 /* swift-argument-parser */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/apple/swift-argument-parser";
+			requirement = {kind = upToNextMajorVersion; minimumVersion = 1.0.0; };
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A10000000000000000000011 /* ArgumentParser */ = {isa = XCSwiftPackageProductDependency; package = A10000000000000000000014; productName = ArgumentParser; };
+		A10000000000000000000012 /* ArgumentParser */ = {isa = XCSwiftPackageProductDependency; package = A10000000000000000000014; productName = ArgumentParser; };
+		A10000000000000000000013 /* LocalPackage */ = {isa = XCSwiftPackageProductDependency; package = A10000000000000000000015; productName = LocalPackage; };
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = A10000000000000000000000 /* Project object */;
+}
