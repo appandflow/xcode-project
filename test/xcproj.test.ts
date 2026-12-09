@@ -165,6 +165,24 @@ test("xcproj wildcard settings are fast on stacked stars", () => {
   );
 });
 
+test("xcproj build setting condition parsing is linear on repeated [config= keys", () => {
+  const key = "[config=".repeat(81_920);
+  const source = `{"configurations":["Debug",""],"build-settings":{${JSON.stringify(key)}:"YES","EMPTY[config=]":"empty","FIRST[config=Debug][config=Release]":"first","UNCLOSED[config=Debug":"raw"}}`;
+  const start = performance.now();
+  const graph = parse(source);
+  const elapsed = performance.now() - start;
+  assert.ok(
+    elapsed < 1_000,
+    `expected linear parse time, took ${elapsed.toFixed(1)} ms`,
+  );
+  const debug = buildSettings(graph, graph.root, "Debug");
+  assert.equal(debug[key], "YES");
+  assert.equal(debug.EMPTY, undefined);
+  assert.equal(debug["FIRST[config=Release]"], "first");
+  assert.equal(debug["UNCLOSED[config=Debug"], "raw");
+  assert.equal(buildSettings(graph, graph.root, "").EMPTY, "empty");
+});
+
 test("xcproj reserves document ids before allocating and gives targets priority", () => {
   const graph = parse(`{
     "id": "xcproj:0",

@@ -381,10 +381,12 @@ export function parseXcproj(source: string, bundleName: string): ProjectGraph {
     const assignments = Object.entries(
       object(owner["build-settings"]) ?? {},
     ).map(([key, value]) => {
-      const condition = /\[config=([^\]]*)\]/.exec(key);
-      const pattern = condition?.[1];
+      const start = key.indexOf("[config=");
+      const close = start < 0 ? -1 : key.indexOf("]", start + 8);
+      const pattern = close < 0 ? undefined : key.slice(start + 8, close);
+      const name = close < 0 ? key : key.slice(0, start) + key.slice(close + 1);
       return {
-        name: condition ? raw(key.replace(condition[0], "")) : raw(key),
+        name: raw(name),
         value: setting(value),
         pattern,
         rank: pattern === undefined ? 2 : Number(/[*?]/.test(pattern)),

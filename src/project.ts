@@ -47,7 +47,9 @@ export function projectBundle(path: string): string {
 
 export function readProject(path: string): Project {
   try {
-    const bundle = realpathSync(projectBundle(path));
+    const bundlePath = projectBundle(path);
+    const bundle = realpathSync(bundlePath);
+    const directory = realpathSync(dirname(bundlePath));
     const name = basename(path);
     const pbx = join(bundle, "project.pbxproj");
     const xc = join(bundle, "project.xcproj");
@@ -75,7 +77,7 @@ export function readProject(path: string): Project {
     return {
       format: hasPbx ? "pbxproj" : "xcproj",
       path: bundle,
-      directory: dirname(bundle),
+      directory,
       ...graph,
     };
   } catch (cause) {

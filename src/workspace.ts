@@ -11,7 +11,7 @@ export function readWorkspace(path: string): Workspace {
       ? path
       : join(path, "contents.xcworkspacedata");
   const containerBase = dirname(dirname(resolve(file)));
-  const projects = new Set<string>();
+  const projects = new Map<string, string>();
   let packages = false;
   const walk = (node: Element, base: string): void => {
     const location = node.attributes.location;
@@ -35,16 +35,34 @@ export function readWorkspace(path: string): Workspace {
         );
     }
     if (fileRef) {
-      if (location && here.endsWith(".xcodeproj"))
-        projects.add(existsSync(here) ? realpathSync(here) : here);
-      else if (location && existsSync(join(here, "Package.swift")))
+      if (location && here.endsWith(".xcodeproj")) {
+        const key = existsSync(here) ? realpathSync(here) : here;
+        if (!projects.has(key)) projects.set(key, here);
+      } else if (location && existsSync(join(here, "Package.swift")))
         packages = true;
       return;
     }
     for (const child of node.children) walk(child, here);
   };
-  walk(readXml(file, "Workspace"), containerBase);
-  return { projects: [...projects], packages };
+  try {
+    walk(readXml(file, "Workspace"), containerBase);
+  } catch (cause) {
+    if (cause instanceof XcodeProjectError) throw cause;
+    if (cause instanceof RangeError)
+      throw new XcodeProjectError(
+        "invalid-xml",
+        `Cannot parse ${file}: nesting is too deep.`,
+        "Repair the workspace in Xcode.",
+        { cause },
+      );
+    throw new XcodeProjectError(
+      "unreadable",
+      `Could not read ${file}: ${cause instanceof Error ? cause.message : String(cause)}`,
+      "Check the workspace in Xcode.",
+      { cause },
+    );
+  }
+  return { projects: [...projects.values()], packages };
 }
 
 function descendant(
@@ -64,7 +82,8 @@ export function readSchemes(path: string | Project): Scheme[] {
   try {
     let owners: string[];
     if (typeof path !== "string") {
-      owners = [realpathSync(path.path)];
+      realpathSync(path.path);
+      owners = [path.path];
     } else {
       const isWorkspaceFile = basename(path) === "contents.xcworkspacedata";
       const workspace = isWorkspaceFile ? dirname(path) : path;
@@ -74,7 +93,9 @@ export function readSchemes(path: string | Project): Scheme[] {
         const name = basename(path);
         if (name === "project.pbxproj" || name === "project.xcproj")
           realpathSync(path);
-        owners = [realpathSync(projectBundle(path))];
+        const bundle = projectBundle(path);
+        realpathSync(bundle);
+        owners = [bundle];
       }
     }
     const seen = new Set<string>();
@@ -88,7 +109,7 @@ export function readSchemes(path: string | Project): Scheme[] {
       for (const name of readdirSync(directory)
         .filter((entry) => entry.endsWith(".xcscheme"))
         .sort()) {
-        const schemePath = join(directory, name);
+        const schemePath = join(shared, name);
         const scheme = readXml(schemePath, "Scheme");
         const build = scheme.children.find(
           ({ name: tag }) => tag === "BuildAction",

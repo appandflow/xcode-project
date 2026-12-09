@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import {
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import {
   parsePbxproj,
@@ -30,6 +31,23 @@ function write(path: string, text: string): string {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, text);
   return path;
+}
+
+function symlinkDir(t: TestContext, target: string, link: string): boolean {
+  try {
+    symlinkSync(
+      target,
+      link,
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    return true;
+  } catch (cause) {
+    if (process.platform === "win32") {
+      t.skip(`symlink creation unavailable: ${String(cause)}`);
+      return false;
+    }
+    throw cause;
+  }
 }
 
 test("readProject accepts either definition file, a bundle, and a folder with one bundle", (t) => {
@@ -205,28 +223,39 @@ test("workspace resolves grouped, container, and absolute references and sees lo
   }
 });
 
-test("readWorkspace realpaths existing project paths to match readProject().path", (t) => {
+test("readProject keeps symlink parent for directory and readWorkspace dedupes by realpath keeping first resolved path", (t) => {
   const dir = scratch(t);
   const realDir = join(dir, "Real");
-  const projectBundle = join(realDir, "App.xcodeproj");
-  write(join(projectBundle, "project.xcproj"), '{"id":"ROOT"}');
-  const linkedDir = join(dir, "Link");
-  symlinkSync(
-    realDir,
-    linkedDir,
-    process.platform === "win32" ? "junction" : "dir",
-  );
+  const realBundle = join(realDir, "Real.xcodeproj");
+  write(join(realBundle, "project.xcproj"), '{"id":"ROOT"}');
+  const linkDir = join(dir, "Link");
+  mkdirSync(linkDir, { recursive: true });
+  const linkBundle = join(linkDir, "App.xcodeproj");
+  if (!symlinkDir(t, realBundle, linkBundle)) return;
+
+  for (const input of [
+    linkBundle,
+    join(linkBundle, "project.xcproj"),
+    linkDir,
+  ]) {
+    const project = readProject(input);
+    assert.equal(project.path, realpathSync(realBundle));
+    assert.equal(project.directory, realpathSync(linkDir));
+  }
+
   const workspace = join(dir, "Example.xcworkspace");
   write(
     join(workspace, "contents.xcworkspacedata"),
     `<Workspace>
       <FileRef location="group:Link/App.xcodeproj" />
-      <FileRef location="group:Real/App.xcodeproj" />
+      <FileRef location="group:Real/Real.xcodeproj" />
     </Workspace>`,
   );
   const result = readWorkspace(workspace);
-  const project = readProject(join(linkedDir, "App.xcodeproj"));
-  assert.deepEqual(result.projects, [project.path]);
+  assert.deepEqual(result.projects, [resolve(linkBundle)]);
+  const fromWorkspace = readProject(result.projects[0]!);
+  assert.equal(fromWorkspace.path, realpathSync(realBundle));
+  assert.equal(fromWorkspace.directory, realpathSync(linkDir));
 });
 
 function scheme(body: string): string {
@@ -371,6 +400,75 @@ test("readSchemes on a Project uses Project.path directly without searching for 
   assert.deepEqual(
     readSchemes(project).map(({ name }) => name),
     ["Direct"],
+  );
+});
+
+test("readSchemes keeps owner path for symlinked xcshareddata and dedupes by realpath", (t) => {
+  const dir = scratch(t);
+  const sharedTarget = join(dir, "SharedData");
+  write(
+    join(sharedTarget, "xcschemes", "Shared.xcscheme"),
+    scheme(`<BuildAction>${build}</BuildAction>`),
+  );
+  const appBundle = join(dir, "App.xcodeproj");
+  const otherBundle = join(dir, "Other.xcodeproj");
+  write(join(appBundle, "project.xcproj"), '{"id":"ROOT"}');
+  write(join(otherBundle, "project.xcproj"), '{"id":"ROOT"}');
+  if (!symlinkDir(t, sharedTarget, join(appBundle, "xcshareddata"))) return;
+  if (!symlinkDir(t, sharedTarget, join(otherBundle, "xcshareddata"))) return;
+
+  const expectedPath = join(
+    appBundle,
+    "xcshareddata",
+    "xcschemes",
+    "Shared.xcscheme",
+  );
+  const fromPath = readSchemes(appBundle);
+  assert.equal(fromPath.length, 1);
+  assert.equal(fromPath[0]?.path, expectedPath);
+
+  const project: Project = {
+    format: "xcproj",
+    path: appBundle,
+    directory: dir,
+    root: { isa: "PBXProject" },
+    objects: new Map(),
+  };
+  const fromProject = readSchemes(project);
+  assert.equal(fromProject.length, 1);
+  assert.equal(fromProject[0]?.path, expectedPath);
+
+  const workspace = join(dir, "Top.xcworkspace");
+  write(
+    join(workspace, "contents.xcworkspacedata"),
+    `<Workspace>
+      <FileRef location="group:App.xcodeproj" />
+      <FileRef location="group:Other.xcodeproj" />
+    </Workspace>`,
+  );
+  const fromWorkspace = readSchemes(workspace);
+  assert.equal(fromWorkspace.length, 1);
+  assert.equal(
+    fromWorkspace[0]?.path,
+    join(resolve(appBundle), "xcshareddata", "xcschemes", "Shared.xcscheme"),
+  );
+});
+
+test("readWorkspace wraps deeply nested XML RangeError into XcodeProjectError", (t) => {
+  const dir = scratch(t);
+  const depth = 20_000;
+  const file = write(
+    join(dir, "Deep.xcworkspace", "contents.xcworkspacedata"),
+    `<Workspace>${"<Group>".repeat(depth)}${"</Group>".repeat(depth)}</Workspace>`,
+  );
+  assert.throws(
+    () => readWorkspace(file),
+    (error) => {
+      assert.ok(error instanceof XcodeProjectError);
+      assert.equal(error.code, "invalid-xml");
+      assert.equal(error.unsupported, false);
+      return true;
+    },
   );
 });
 
